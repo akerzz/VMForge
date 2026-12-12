@@ -1,0 +1,397 @@
+// VMForge: "New virtual machine" wizard overlay.
+// Self-contained: does not import app.slint (cyclic) — see WizTr below.
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icons, Icon, Card, Label, Btn, Toggle, ZoneSlider, Hint } from "components.slint";
+
+export global WizTr {
+    in-out property <int> lang: 0; // 0 = ru, 1 = en (kept in sync by the host app)
+    public pure function t(ru: string, en: string) -> string { return lang == 0 ? ru : en; }
+}
+
+// Titled block, children go below the header line.
+component Field inherits VerticalLayout {
+    in property <string> title;
+    in property <string> value;
+    spacing: Theme.s2;
+    HorizontalLayout {
+        Label { text: root.title; font-weight: 600; }
+        Rectangle { horizontal-stretch: 1; }
+        Label { text: root.value; color: Theme.accent; font-weight: 700; }
+    }
+    @children
+}
+
+component SumRow inherits HorizontalLayout {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> value;
+    spacing: Theme.s3;
+    height: 30px;
+    Icon { svg: root.icon; tint: Theme.text-dim; y: (parent.height - self.height) / 2; }
+    Label { text: root.title; color: Theme.text-dim; width: 130px; font-size: Theme.f-sm; }
+    Label { text: root.value; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+}
+
+component SwitchRow inherits VerticalLayout {
+    in property <string> title;
+    in property <string> desc;
+    in property <string> why-disabled;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: Theme.s3;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Label { text: root.title; font-weight: 600; opacity: root.enabled ? 1 : 0.5; }
+            Label { text: root.desc; color: Theme.text-dim; font-size: Theme.f-xs; wrap: word-wrap; }
+        }
+        Toggle {
+            accessible-label: root.title;
+            checked <=> root.checked;
+            enabled: root.enabled;
+            y: (parent.height - self.height) / 2;
+            toggled(v) => { root.toggled(v); }
+        }
+    }
+    if !root.enabled && root.why-disabled != "": Hint { text: root.why-disabled; }
+}
+
+export component Wizard inherits Rectangle {
+    in-out property <string> iso-path;
+    in-out property <string> os-name;
+    in-out property <int> os-family; // 0 Windows, 1 Linux, 2 BSD, 3 Other
+    in-out property <string> vm-name;
+    in-out property <float> cpus: 2;
+    in-out property <float> ram-mb: 4096;
+    in-out property <float> disk-gb: 32;
+    in-out property <bool> uefi: true;
+    in-out property <bool> secure-boot;
+    in-out property <bool> tpm;
+    in-out property <bool> virtio-win;
+    in-out property <int> step: 0; // 0..4
+
+    in property <int> host-cpus: 8;
+    in property <int> host-ram-mb: 16384;
+    in property <int> rec-cpus: 2;
+    in property <int> rec-ram-mb: 4096;
+    in property <bool> busy: false;
+    in property <string> error: "";
+
+    callback pick-iso();
+    callback iso-typed(string);
+    callback cancel();
+    callback create(bool);
+
+    property <int> last-step: 4;
+    property <float> cpu-max: max(root.host-cpus, 1);
+    property <float> ram-max: max(root.host-ram-mb, 1024);
+    property <bool> cpu-danger: root.host-cpus - root.cpus < 1;
+    property <bool> ram-danger: root.host-ram-mb - root.ram-mb < 2048;
+
+    // ---- validation (per step + whole form)
+    out property <bool> iso-ok: root.iso-path != "";
+    out property <bool> name-ok: root.vm-name != "";
+    out property <bool> cpus-ok: root.cpus >= 1 && root.cpus <= root.cpu-max;
+    out property <bool> ram-ok: root.ram-mb >= 512 && root.ram-mb <= root.ram-max;
+    out property <bool> disk-ok: root.disk-gb >= 8 && root.disk-gb <= 1024;
+    out property <bool> firmware-ok: root.uefi || (!root.secure-boot && !root.tpm);
+    out property <bool> can-create: !root.busy && root.iso-ok && root.name-ok && root.cpus-ok
+        && root.ram-ok && root.disk-ok && root.firmware-ok;
+    property <bool> step-ok: root.step == 0 ? root.iso-ok
+        : root.step == 1 ? root.name-ok && root.cpus-ok && root.ram-ok
+        : root.step == 2 ? root.disk-ok
+        : root.step == 3 ? root.firmware-ok
+        : true;
+    property <bool> can-next: !root.busy && root.step < root.last-step && root.step-ok;
+
+    // Keep dependent options consistent no matter who changes them (UI or backend).
+    changed uefi => { if (!root.uefi) { root.secure-boot = false; root.tpm = false; } }
+    changed os-family => {
+        if (root.os-family != 0) { root.secure-boot = false; root.tpm = false; root.virtio-win = false; }
+    }
+    changed step => {
+        if (root.step < 0) { root.step = 0; } else if (root.step > root.last-step) { root.step = root.last-step; }
+    }
+    changed visible => { if (root.visible) { fs.focus(); } else { fs.clear-focus(); } }
+
+    function go-next() {
+        if (root.can-next) { root.step += 1; fs.focus(); }
+    }
+    function go-back() {
+        if (!root.busy && root.step > 0) { root.step -= 1; fs.focus(); }
+    }
+    function do-create(start: bool) {
+        if (root.can-create) { root.create(start); }
+    }
+    function do-cancel() {
+        if (!root.busy) { root.cancel(); }
+    }
+    // Enter = primary action of the current step.
+    function submit() {
+        if (root.step == root.last-step) { root.do-create(true); } else { root.go-next(); }
+    }
+
+    pure function gb(mb: float) -> string { return "\{Math.round(mb / 102.4) / 10} " + WizTr.t("ГБ", "GB"); }
+    pure function cores(n: int) -> string {
+        if (WizTr.lang != 0) { return n == 1 ? "core" : "cores"; }
+        if (Math.mod(n, 10) == 1 && Math.mod(n, 100) != 11) { return "ядро"; }
+        if (Math.mod(n, 10) >= 2 && Math.mod(n, 10) <= 4 && (Math.mod(n, 100) < 12 || Math.mod(n, 100) > 14)) { return "ядра"; }
+        return "ядер";
+    }
+
+    background: #000000a0;
+
+    fs := FocusScope {
+        width: 100%; height: 100%;
+        key-pressed(e) => {
+            if (!root.visible) { return reject; }
+            if (e.text == Key.Escape) { root.do-cancel(); return accept; }
+            if (e.text == Key.Return && !e.modifiers.control && !e.modifiers.alt) { root.submit(); return accept; }
+            reject
+        }
+    // swallow clicks on the backdrop
+    TouchArea { clicked => { fs.focus(); } }
+
+    card := Card {
+        width: min(640px, root.width - 32px);
+        height: min(600px, root.height - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        clip: true;
+        // clicking empty card space takes focus back from text fields (keeps Esc/Enter working)
+        TouchArea { clicked => { fs.focus(); } }
+
+        VerticalLayout {
+            padding: Theme.s5;
+            spacing: Theme.s4;
+
+            // ---- header
+            HorizontalLayout {
+                spacing: Theme.s3;
+                height: 34px;
+                Icon { svg: Icons.plus; tint: Theme.accent; y: (parent.height - self.height) / 2; }
+                Label {
+                    text: root.step == 0 ? WizTr.t("Установочный образ", "Installation image")
+                        : root.step == 1 ? WizTr.t("Имя и ресурсы", "Name and resources")
+                        : root.step == 2 ? WizTr.t("Диск", "Disk")
+                        : root.step == 3 ? WizTr.t("Дополнительно", "Advanced")
+                        : WizTr.t("Готово к созданию", "Ready to create");
+                    font-size: Theme.f-lg; font-weight: 700;
+                    horizontal-stretch: 1;
+                }
+                Btn { icon: Icons.close; ghost: true; enabled: !root.busy; accessible-label: WizTr.t("Закрыть", "Close"); clicked => { root.do-cancel(); } }
+            }
+
+            // ---- step content
+            VerticalLayout {
+                vertical-stretch: 1;
+                spacing: Theme.s4;
+
+                if root.step == 0: VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: Theme.s3;
+                    Label { text: WizTr.t("Выберите ISO-файл операционной системы. Её тип определится автоматически.", "Pick an ISO of the operating system. Its type is detected automatically."); color: Theme.text-dim; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: Theme.s2;
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            placeholder-text: "/path/to/image.iso";
+                            text <=> root.iso-path;
+                            edited(t) => { root.iso-typed(t); }
+                            accepted => { root.go-next(); }
+                        }
+                        Btn { text: WizTr.t("Выбрать ISO…", "Choose ISO…"); icon: Icons.folder; clicked => { root.pick-iso(); } }
+                    }
+                    if root.os-name != "": Rectangle {
+                        height: 44px;
+                        border-radius: Theme.r-ctl;
+                        background: root.os-family == 3 ? Theme.warn.with-alpha(0.14) : Theme.accent-soft;
+                        HorizontalLayout {
+                            padding-left: Theme.s4; padding-right: Theme.s4; spacing: Theme.s3;
+                            Icon { svg: root.os-family == 3 ? Icons.warn : Icons.check; tint: root.os-family == 3 ? Theme.warn : Theme.accent; y: (parent.height - self.height) / 2; }
+                            Label { text: WizTr.t("Обнаружено: ", "Detected: ") + root.os-name; font-weight: 600; }
+                        }
+                    }
+                    if !root.iso-ok: Hint { info: true; text: WizTr.t("Выберите ISO-образ, чтобы продолжить.", "Choose an ISO image to continue."); }
+                    if root.os-family == 3 && root.os-name != "": Hint {
+                        warning: true;
+                        text: WizTr.t("ОС не распознана — применены универсальные настройки. Вы можете изменить их на следующих шагах.", "OS not recognised — generic settings were applied. You can adjust them in the next steps.");
+                    }
+                }
+
+                if root.step == 1: VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: Theme.s4;
+                    Field {
+                        title: WizTr.t("Название", "Name");
+                        LineEdit { text <=> root.vm-name; placeholder-text: WizTr.t("Моя виртуальная машина", "My virtual machine"); accepted => { root.go-next(); } }
+                        if !root.name-ok: Hint { info: true; text: WizTr.t("Введите название, чтобы продолжить.", "Enter a name to continue."); }
+                    }
+                    Field {
+                        title: WizTr.t("Ядра процессора", "CPU cores");
+                        value: "\{Math.round(root.cpus)} / \{root.host-cpus}";
+                        ZoneSlider {
+                            accessible-label: WizTr.t("Ядра процессора", "CPU cores");
+                            minimum: 1; maximum: root.cpu-max; step: 1;
+                            value <=> root.cpus;
+                            rec-lo: min(root.rec-cpus, root.cpu-max);
+                            rec-hi: min(root.rec-cpus * 2, root.cpu-max);
+                            danger-from: max(root.host-cpus, 1);
+                        }
+                        if !root.cpus-ok: Hint { warning: true; text: WizTr.t("Допустимо от 1 до ", "Allowed range: 1 to ") + "\{root.cpu-max} " + root.cores(root.cpu-max) + "."; }
+                        if root.cpus-ok && root.cpu-danger: Hint { warning: true; text: WizTr.t("Хосту не останется ни одного ядра — система будет тормозить.", "The host would be left without a free core — it will lag."); }
+                    }
+                    Field {
+                        title: WizTr.t("Оперативная память", "Memory");
+                        value: root.gb(root.ram-mb);
+                        ZoneSlider {
+                            accessible-label: WizTr.t("Оперативная память", "Memory");
+                            minimum: 512; maximum: root.ram-max; step: 256;
+                            value <=> root.ram-mb;
+                            rec-lo: min(root.rec-ram-mb, root.ram-max);
+                            rec-hi: min(root.rec-ram-mb * 1.5, root.ram-max);
+                            danger-from: max(root.ram-max - 2048, 512);
+                        }
+                        if !root.ram-ok: Hint { warning: true; text: WizTr.t("Допустимо от 0,5 до ", "Allowed range: 0.5 to ") + root.gb(root.ram-max) + "."; }
+                        if root.ram-ok && root.ram-danger: Hint { warning: true; text: WizTr.t("Хосту останется меньше 2 ГБ ОЗУ — возможны подвисания.", "The host would have less than 2 GB RAM left — expect stalls."); }
+                    }
+                    Hint { info: true; text: WizTr.t("Зелёная зона — рекомендуемые значения для этой ОС.", "The green zone shows recommended values for this OS."); }
+                }
+
+                if root.step == 2: VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: Theme.s4;
+                    Field {
+                        title: WizTr.t("Размер диска", "Disk size");
+                        value: "\{Math.round(root.disk-gb)} " + WizTr.t("ГБ", "GB");
+                        ZoneSlider {
+                            accessible-label: WizTr.t("Размер диска", "Disk size");
+                            minimum: 8; maximum: 1024; step: 1;
+                            value <=> root.disk-gb;
+                            rec-lo: root.os-family == 0 ? 64 : 32;
+                            rec-hi: root.os-family == 0 ? 256 : 128;
+                            danger-from: 1024;
+                        }
+                    }
+                    Rectangle {
+                        height: 44px; border-radius: Theme.r-ctl; background: Theme.accent-soft;
+                        HorizontalLayout {
+                            padding-left: Theme.s4; padding-right: Theme.s4; spacing: Theme.s3;
+                            Icon { svg: Icons.disk; tint: Theme.accent; y: (parent.height - self.height) / 2; }
+                            Label { text: WizTr.t("Динамический qcow2: файл растёт по мере заполнения", "Dynamic qcow2: the file grows as it fills"); font-size: Theme.f-sm; wrap: word-wrap; }
+                        }
+                    }
+                    Hint { info: true; text: WizTr.t("Размер можно увеличить позже, но не уменьшить.", "You can grow the disk later, but not shrink it."); }
+                }
+
+                if root.step == 3: VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: Theme.s4;
+                    SwitchRow {
+                        title: "UEFI";
+                        desc: WizTr.t("Современная прошивка (OVMF). Нужна для Secure Boot и TPM.", "Modern firmware (OVMF). Required for Secure Boot and TPM.");
+                        checked <=> root.uefi;
+                    }
+                    if root.os-family == 0: SwitchRow {
+                        title: "Secure Boot";
+                        desc: WizTr.t("Проверка подписи загрузчика. Нужна для Windows 11.", "Bootloader signature checks. Needed for Windows 11.");
+                        checked <=> root.secure-boot;
+                        enabled: root.uefi;
+                        why-disabled: WizTr.t("Требуется UEFI.", "Requires UEFI.");
+                    }
+                    if root.os-family == 0: SwitchRow {
+                        title: "TPM 2.0";
+                        desc: WizTr.t("Виртуальный TPM (swtpm). Нужен для Windows 11.", "Virtual TPM (swtpm). Needed for Windows 11.");
+                        checked <=> root.tpm;
+                        enabled: root.uefi;
+                        why-disabled: WizTr.t("Требуется UEFI.", "Requires UEFI.");
+                    }
+                    if root.os-family == 0: SwitchRow {
+                        title: WizTr.t("Драйверы virtio-win", "virtio-win drivers");
+                        desc: WizTr.t("Подключить ISO с драйверами для быстрого диска и сети.", "Attach the driver ISO for fast disk and network.");
+                        checked <=> root.virtio-win;
+                    }
+                    if root.os-family == 0 && (!root.secure-boot || !root.tpm): Hint {
+                        warning: true;
+                        text: WizTr.t("Windows 11 не установится без TPM 2.0 и Secure Boot (для Windows 10 и старше их можно отключить).", "Windows 11 won't install without TPM 2.0 and Secure Boot (they can stay off for Windows 10 and older).");
+                    }
+                    if !root.firmware-ok: Hint { warning: true; text: WizTr.t("Secure Boot и TPM требуют UEFI.", "Secure Boot and TPM require UEFI."); }
+                }
+
+                if root.step == 4: VerticalLayout {
+                    vertical-stretch: 0;
+                    spacing: Theme.s1;
+                    SumRow { icon: Icons.monitor; title: WizTr.t("Название", "Name"); value: root.vm-name; }
+                    SumRow { icon: Icons.info; title: WizTr.t("Система", "System"); value: root.os-name != "" ? root.os-name : WizTr.t("Не определена", "Unknown"); }
+                    SumRow { icon: Icons.cpu; title: WizTr.t("Процессор", "CPU"); value: "\{Math.round(root.cpus)} " + root.cores(Math.round(root.cpus)); }
+                    SumRow { icon: Icons.memory; title: WizTr.t("Память", "Memory"); value: root.gb(root.ram-mb); }
+                    SumRow { icon: Icons.disk; title: WizTr.t("Диск", "Disk"); value: "\{Math.round(root.disk-gb)} " + WizTr.t("ГБ (qcow2)", "GB (qcow2)"); }
+                    SumRow {
+                        icon: Icons.lock; title: WizTr.t("Прошивка", "Firmware");
+                        value: (root.uefi ? "UEFI" : "BIOS") + (root.uefi && root.secure-boot ? " + Secure Boot" : "") + (root.uefi && root.tpm ? " + TPM 2.0" : "");
+                    }
+                    if root.os-family == 0: SumRow { icon: Icons.download; title: "virtio-win"; value: root.virtio-win ? WizTr.t("Да", "Yes") : WizTr.t("Нет", "No"); }
+                    SumRow { icon: Icons.folder; title: "ISO"; value: root.iso-path; }
+                }
+
+                Rectangle { vertical-stretch: 1; min-height: 0px; }
+
+                if root.error != "": Rectangle {
+                    border-radius: Theme.r-ctl;
+                    background: Theme.danger.with-alpha(0.14);
+                    border-width: 1px; border-color: Theme.danger.with-alpha(0.5);
+                    HorizontalLayout {
+                        padding: Theme.s3; spacing: Theme.s3;
+                        Icon { svg: Icons.warn; tint: Theme.danger; y: 2px; }
+                        Label { text: root.error; color: Theme.danger; font-size: Theme.f-sm; wrap: word-wrap; vertical-alignment: top; horizontal-stretch: 1; }
+                    }
+                }
+            }
+
+            // ---- footer: step dots + buttons
+            HorizontalLayout {
+                height: 36px;
+                spacing: Theme.s2;
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    for i in 5: Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 6px; width: i == root.step ? 20px : 6px; border-radius: 3px;
+                        background: i == root.step ? Theme.accent : i < root.step ? Theme.accent.with-alpha(0.45) : Theme.elevated;
+                        animate width, background { duration: Theme.med; easing: ease-out; }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.step > 0: Btn { text: WizTr.t("Назад", "Back"); icon: Icons.back; enabled: !root.busy; clicked => { root.go-back(); } }
+                if root.step < root.last-step: Btn { text: WizTr.t("Далее", "Next"); primary: true; enabled: root.can-next; clicked => { root.go-next(); } }
+                if root.step == root.last-step: Btn { text: WizTr.t("Создать", "Create"); enabled: root.can-create; clicked => { root.do-create(false); } }
+                if root.step == root.last-step: Btn { text: WizTr.t("Создать и запустить", "Create and start"); icon: Icons.play; primary: true; enabled: root.can-create; clicked => { root.do-create(true); } }
+            }
+        }
+
+        // ---- busy overlay
+        if root.busy: Rectangle {
+            width: 100%; height: 100%;
+            background: Theme.card.with-alpha(0.85);
+            border-radius: Theme.r-card;
+            TouchArea { }
+            VerticalLayout {
+                alignment: center; spacing: Theme.s3;
+                Icon {
+                    svg: "M12 3a9 9 0 0 1 9 9";
+                    width: 36px; height: 36px; stroke-width: 3px;
+                    tint: Theme.accent;
+                    x: (parent.width - self.width) / 2;
+                    transform-rotation: Theme.low-power ? 0deg : mod(animation-tick() / 3ms, 360) * 1deg;
+                }
+                Label { text: WizTr.t("Создание виртуальной машины…", "Creating virtual machine…"); horizontal-alignment: center; font-weight: 600; }
+            }
+        }
+    }
+    }
+}

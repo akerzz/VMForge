@@ -1,0 +1,609 @@
+// In-app VM screen: guest framebuffer (VNC) with input forwarding, toolbar and overlays.
+//
+// Keyboard: every key press/release (modifiers included) is forwarded through `key(text, down)`
+// while the screen holds keyboard focus. The only gesture that is NOT forwarded is
+// Ctrl+Alt+G: it releases keyboard input (held modifiers are released in the guest first)
+// and leaves fullscreen. Clicking the guest image grabs input again.
+
+import { Theme } from "theme.slint";
+import { Icon, Icons, Btn, Segmented, StatusDot, Label } from "components.slint";
+
+// Icons only needed by the VM screen (same 24x24 stroke geometry as `Icons`).
+export global VmIcons {
+    out property <string> power: "M12 3v8 M7.4 6.3A7.5 7.5 0 1 0 16.6 6.3";
+    out property <string> maximize: "M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5";
+    out property <string> minimize: "M9 4v5H4 M20 9h-5V4 M15 20v-5h5 M4 15h5v5";
+    out property <string> keyboard: "M2 6h20v12H2z M6 10h2 M11 10h2 M16 10h2 M7 14h10";
+    out property <string> monitor-off: "M3 4h18v12H3z M8 20h8 M12 16v4 M3 4l18 12";
+}
+
+export component VmScreen inherits Rectangle {
+    // ---- public API -------------------------------------------------------------------
+    in property <image> frame;          // guest framebuffer
+    in property <int> fb-width;         // guest resolution in pixels
+    in property <int> fb-height;
+    in property <bool> connected;
+    in property <string> status;        // overlay text while !connected
+    in property <string> vm-name;
+    in property <int> lang: 0;          // 0 ru, 1 en
+    in-out property <int> scale-mode: 0; // 0 fit (keep aspect), 1 1:1 (scrollable), 2 stretch
+    in-out property <bool> fullscreen;  // owned by the host: toggle-fullscreen() only requests a change
+    in property <int> state;            // 0 off, 1 running, 2 paused
+    // Guest cursor shape sent separately by QEMU (virtio-vga); width 0 = none → host cursor.
+    in property <image> cursor;
+    in property <int> cursor-w;
+    in property <int> cursor-h;
+    in property <int> cursor-hot-x;
+    in property <int> cursor-hot-y;
+    property <bool> has-cursor: root.cursor-w > 0 && root.cursor-h > 0;
+    callback key(/* text */ string, /* down */ bool);
+    callback pointer(/* fb x */ int, /* fb y */ int, /* buttons mask */ int);
+    callback ctrl-alt-del();
+    callback toggle-fullscreen();
+    callback back();
+    callback shutdown();
+    callback pause-resume();
+
+    // ---- additions ----------------------------------------------------------------------
+    // true while key events go to the guest
+    out property <bool> input-grabbed: fs.has-focus;
+    // emitted whenever input-grabbed flips: the host then captures / releases system shortcuts
+    // (Super, Alt+Tab, …) so they reach the guest instead of the desktop
+    callback grab-changed(/* grabbed */ bool);
+    changed input-grabbed => { root.grab-changed(self.input-grabbed); }
+    // emitted after the user picked another scale mode in the toolbar
+    callback scale-mode-changed(int);
+    // grab keyboard input (e.g. when the page becomes visible again)
+    public function grab-input() { fs.focus(); }
+    // release keyboard input: sends releases for held modifiers / mouse buttons, drops focus
+    public function release-input() {
+        root.release-held();
+        fs.clear-focus();
+    }
+
+    // ---- internals ----------------------------------------------------------------------
+    pure function tr(ru: string, en: string) -> string { return root.lang == 1 ? en : ru; }
+
+    background: Theme.dark ? #08090d : #14161c;
+    clip: true;
+
+    property <length> bar-h: 52px;
+    property <bool> compact: root.width < 1000px;
+    property <bool> has-fb: root.fb-width > 0 && root.fb-height > 0;
+    property <color> screen-bg: Theme.dark ? #08090d : #14161c;
+
+    // view area (below the toolbar, or the whole component in fullscreen)
+    property <length> view-y: root.fullscreen ? 0px : root.bar-h;
+    property <length> view-w: root.width;
+    property <length> view-h: max(0px, root.height - root.view-y);
+
+    // displayed image size, snapped to whole physical pixels
+    property <float> fit-k: !root.has-fb ? 1 : min(root.view-w / (root.fb-width * 1px), root.view-h / (root.fb-height * 1px));
+    property <length> img-w: !root.has-fb ? 0px
+        : root.scale-mode == 1 ? root.fb-width * 1phx
+        : root.scale-mode == 2 ? root.view-w
+        : max(1phx, round(root.fb-width * root.fit-k * 1px / 1phx) * 1phx);
+    property <length> img-h: !root.has-fb ? 0px
+        : root.scale-mode == 1 ? root.fb-height * 1phx
+        : root.scale-mode == 2 ? root.view-h
+        : max(1phx, round(root.fb-height * root.fit-k * 1px / 1phx) * 1phx);
+
+    // 1:1 panning (edge scrolling); pan-* are clamped when used, so resizes are safe
+    property <length> pan-x;
+    property <length> pan-y;
+    property <length> max-pan-x: max(0px, root.img-w - root.view-w);
+    property <length> max-pan-y: max(0px, root.img-h - root.view-h);
+    property <length> cpan-x: round(clamp(root.pan-x, 0px, root.max-pan-x) / 1phx) * 1phx;
+    property <length> cpan-y: round(clamp(root.pan-y, 0px, root.max-pan-y) / 1phx) * 1phx;
+    // letterbox offset (centred) or negative pan offset, relative to the view
+    property <length> img-x: root.img-w <= root.view-w ? round((root.view-w - root.img-w) / 2 / 1phx) * 1phx : -root.cpan-x;
+    property <length> img-y: root.img-h <= root.view-h ? round((root.view-h - root.img-h) / 2 / 1phx) * 1phx : -root.cpan-y;
+
+    // physical pixels per guest pixel; nearest-neighbour only at exact integer upscales
+    property <float> kx: !root.has-fb ? 1 : root.img-w / (root.fb-width * 1phx);
+    property <float> ky: !root.has-fb ? 1 : root.img-h / (root.fb-height * 1phx);
+    property <bool> crisp: root.kx >= 1 && root.ky >= 1
+        && abs(root.kx - round(root.kx)) < 0.001 && abs(root.ky - round(root.ky)) < 0.001;
+
+    // pointer state
+    property <bool> btn-l;
+    property <bool> btn-m;
+    property <bool> btn-r;
+    property <int> last-x: -1;
+    property <int> last-y: -1;
+    property <int> last-mask: -1;
+    property <length> wheel-acc;
+    property <int> mask: (root.btn-l ? 1 : 0) + (root.btn-m ? 2 : 0) + (root.btn-r ? 4 : 0);
+
+    // held modifiers (released in the guest when input is released / focus is lost)
+    property <bool> m-ctrl;
+    property <bool> m-ctrl-r;
+    property <bool> m-shift;
+    property <bool> m-shift-r;
+    property <bool> m-alt;
+    property <bool> m-altgr;
+    property <bool> m-meta;
+    property <bool> m-meta-r;
+
+    function track-mod(t: string, down: bool) {
+        if (t == Key.Control) { root.m-ctrl = down; }
+        else if (t == Key.ControlR) { root.m-ctrl-r = down; }
+        else if (t == Key.Shift) { root.m-shift = down; }
+        else if (t == Key.ShiftR) { root.m-shift-r = down; }
+        else if (t == Key.Alt) { root.m-alt = down; }
+        else if (t == Key.AltGr) { root.m-altgr = down; }
+        else if (t == Key.Meta) { root.m-meta = down; }
+        else if (t == Key.MetaR) { root.m-meta-r = down; }
+    }
+
+    function release-held() {
+        if (root.m-ctrl) { root.m-ctrl = false; root.key(Key.Control, false); }
+        if (root.m-ctrl-r) { root.m-ctrl-r = false; root.key(Key.ControlR, false); }
+        if (root.m-shift) { root.m-shift = false; root.key(Key.Shift, false); }
+        if (root.m-shift-r) { root.m-shift-r = false; root.key(Key.ShiftR, false); }
+        if (root.m-alt) { root.m-alt = false; root.key(Key.Alt, false); }
+        if (root.m-altgr) { root.m-altgr = false; root.key(Key.AltGr, false); }
+        if (root.m-meta) { root.m-meta = false; root.key(Key.Meta, false); }
+        if (root.m-meta-r) { root.m-meta-r = false; root.key(Key.MetaR, false); }
+        if (root.mask != 0) {
+            root.btn-l = false;
+            root.btn-m = false;
+            root.btn-r = false;
+            root.send-pointer(true);
+        }
+    }
+
+    // TouchArea-local (= image-local) coordinates -> framebuffer pixels
+    pure function to-fb-x(lx: length) -> int {
+        if (!root.has-fb || root.img-w <= 0px) { return 0; }
+        return clamp(floor(lx / root.img-w * root.fb-width), 0, root.fb-width - 1);
+    }
+    pure function to-fb-y(ly: length) -> int {
+        if (!root.has-fb || root.img-h <= 0px) { return 0; }
+        return clamp(floor(ly / root.img-h * root.fb-height), 0, root.fb-height - 1);
+    }
+
+    function send-pointer(force: bool) {
+        if (!root.has-fb) { return; }
+        let x = root.to-fb-x(guest-ta.mouse-x);
+        let y = root.to-fb-y(guest-ta.mouse-y);
+        if (force || x != root.last-x || y != root.last-y || root.mask != root.last-mask) {
+            root.last-x = x;
+            root.last-y = y;
+            root.last-mask = root.mask;
+            root.pointer(x, y, root.mask);
+        }
+    }
+
+    function wheel-click(bit: int) {
+        let x = root.to-fb-x(guest-ta.mouse-x);
+        let y = root.to-fb-y(guest-ta.mouse-y);
+        root.pointer(x, y, root.mask + bit);
+        root.pointer(x, y, root.mask);
+        root.last-x = x;
+        root.last-y = y;
+        root.last-mask = root.mask;
+    }
+
+    // ---- keyboard -------------------------------------------------------------------------
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            // Escape gesture (not forwarded): Ctrl+Alt+G (also on a Russian layout: П)
+            if (e.modifiers.control && e.modifiers.alt
+                && (e.text == "g" || e.text == "G" || e.text == "п" || e.text == "П" || e.text == "\u{7}")) {
+                root.release-input();
+                if (root.fullscreen) { root.toggle-fullscreen(); }
+                root.peek = true;
+                return accept;
+            }
+            root.track-mod(e.text, true);
+            root.key(e.text, true);
+            accept
+        }
+        key-released(e) => {
+            root.track-mod(e.text, false);
+            root.key(e.text, false);
+            accept
+        }
+        focus-lost(reason) => { root.release-held(); }
+    }
+
+    init => {
+        fs.focus();
+        // `changed input-grabbed` does not fire for the value set during init
+        root.grab-changed(self.input-grabbed);
+    }
+
+    // ---- guest view -----------------------------------------------------------------------
+    view := Rectangle {
+        x: 0px;
+        y: root.view-y;
+        width: root.view-w;
+        height: root.view-h;
+        clip: true;
+        background: root.screen-bg;
+
+        Image {
+            x: root.img-x;
+            y: root.img-y;
+            width: root.img-w;
+            height: root.img-h;
+            visible: root.has-fb;
+            source: root.frame;
+            image-fit: fill;
+            image-rendering: root.crisp ? pixelated : smooth;
+        }
+
+        guest-ta := TouchArea {
+            x: root.img-x;
+            y: root.img-y;
+            width: root.img-w;
+            height: root.img-h;
+            enabled: root.has-fb && root.connected;
+            mouse-cursor: root.connected && root.has-cursor ? none : default;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    if (!fs.has-focus) { fs.focus(); }
+                    if (e.button == PointerEventButton.left) { root.btn-l = true; }
+                    else if (e.button == PointerEventButton.middle) { root.btn-m = true; }
+                    else if (e.button == PointerEventButton.right) { root.btn-r = true; }
+                    root.send-pointer(false);
+                } else if (e.kind == PointerEventKind.up) {
+                    if (e.button == PointerEventButton.left) { root.btn-l = false; }
+                    else if (e.button == PointerEventButton.middle) { root.btn-m = false; }
+                    else if (e.button == PointerEventButton.right) { root.btn-r = false; }
+                    root.send-pointer(false);
+                } else if (e.kind == PointerEventKind.move) {
+                    root.send-pointer(false);
+                } else if (e.kind == PointerEventKind.cancel) {
+                    root.btn-l = false;
+                    root.btn-m = false;
+                    root.btn-r = false;
+                    root.send-pointer(false);
+                }
+            }
+            scroll-event(e) => {
+                // one guest wheel click per 50px (a mouse notch is 60px in Slint/winit)
+                root.wheel-acc = clamp(root.wheel-acc + e.delta-y, -100px, 100px);
+                if (root.wheel-acc >= 50px) {
+                    root.wheel-acc -= 50px;
+                    root.wheel-click(8);   // bit3: wheel up
+                } else if (root.wheel-acc <= -50px) {
+                    root.wheel-acc += 50px;
+                    root.wheel-click(16);  // bit4: wheel down
+                }
+                accept
+            }
+        }
+
+        // guest cursor at the mouse position, scaled like the framebuffer
+        if root.connected && root.has-cursor && guest-ta.has-hover: Image {
+            x: root.img-x + guest-ta.mouse-x - root.cursor-hot-x * 1phx * root.kx;
+            y: root.img-y + guest-ta.mouse-y - root.cursor-hot-y * 1phx * root.ky;
+            width: root.cursor-w * 1phx * root.kx;
+            height: root.cursor-h * 1phx * root.ky;
+            source: root.cursor;
+            image-fit: fill;
+            image-rendering: root.crisp ? pixelated : smooth;
+        }
+
+        // 1:1 mode: edge scrolling when the framebuffer is larger than the view
+        property <length> edge: 28px;
+        property <length> hover-vx: guest-ta.mouse-x + root.img-x;
+        property <length> hover-vy: guest-ta.mouse-y + root.img-y;
+        property <length> dx: root.max-pan-x <= 0px ? 0px
+            : self.hover-vx < self.edge ? -(self.edge - max(0px, self.hover-vx)) / 2
+            : self.hover-vx > root.view-w - self.edge ? (self.hover-vx - (root.view-w - self.edge)) / 2 : 0px;
+        property <length> dy: root.max-pan-y <= 0px ? 0px
+            : self.hover-vy < self.edge ? -(self.edge - max(0px, self.hover-vy)) / 2
+            : self.hover-vy > root.view-h - self.edge ? (self.hover-vy - (root.view-h - self.edge)) / 2 : 0px;
+        Timer {
+            interval: 16ms;
+            running: root.scale-mode == 1 && guest-ta.has-hover && (view.dx != 0px || view.dy != 0px);
+            triggered => {
+                root.pan-x = clamp(root.cpan-x + clamp(view.dx, -14px, 14px), 0px, root.max-pan-x);
+                root.pan-y = clamp(root.cpan-y + clamp(view.dy, -14px, 14px), 0px, root.max-pan-y);
+                root.send-pointer(false);
+            }
+        }
+
+        // scroll position indicators (1:1 only, non-interactive)
+        if root.max-pan-x > 0px: Rectangle {
+            property <length> track: root.view-w - 12px;
+            x: 6px + self.track * (root.cpan-x / root.img-w);
+            y: root.view-h - 6px;
+            width: max(24px, self.track * (root.view-w / root.img-w));
+            height: 3px;
+            border-radius: 1.5px;
+            background: #ffffff55;
+        }
+        if root.max-pan-y > 0px: Rectangle {
+            property <length> track: root.view-h - 12px;
+            x: root.view-w - 6px;
+            y: 6px + self.track * (root.cpan-y / root.img-h);
+            width: 3px;
+            height: max(24px, self.track * (root.view-h / root.img-h));
+            border-radius: 1.5px;
+            background: #ffffff55;
+        }
+
+        // connected, but no framebuffer yet
+        if root.connected && !root.has-fb: VerticalLayout {
+            alignment: center;
+            spacing: 10px;
+            Icon {
+                svg: Icons.monitor;
+                width: 36px;
+                height: 36px;
+                tint: #9aa1b3;
+                x: (parent.width - self.width) / 2;
+            }
+            Label {
+                text: root.tr("Ожидание изображения…", "Waiting for the display…");
+                color: #9aa1b3;
+                horizontal-alignment: center;
+            }
+        }
+
+        // paused overlay
+        if root.connected && root.state == 2: Rectangle {
+            background: #000000a0;
+            TouchArea { mouse-cursor: default; }  // swallow pointer input while paused
+            VerticalLayout {
+                alignment: center;
+                spacing: 14px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 64px;
+                        height: 64px;
+                        border-radius: 32px;
+                        background: #ffffff1a;
+                        border-width: 1px;
+                        border-color: #ffffff30;
+                        Icon { svg: Icons.pause; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 28px; height: 28px; tint: #ffffff; stroke-width: 3px; }
+                    }
+                }
+                Label {
+                    text: root.tr("Пауза", "Paused");
+                    color: #ffffff;
+                    font-size: Theme.f-lg;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Btn {
+                        primary: true;
+                        icon: Icons.play;
+                        text: root.tr("Продолжить", "Resume");
+                        clicked => { root.pause-resume(); }
+                    }
+                }
+            }
+        }
+
+        // not connected overlay
+        if !root.connected: Rectangle {
+            background: root.screen-bg.with-alpha(0.92);
+            TouchArea { mouse-cursor: default; }  // swallow pointer input
+            VerticalLayout {
+                alignment: center;
+                padding: Theme.s5;
+                spacing: 12px;
+                HorizontalLayout {
+                    alignment: center;
+                    Icon { svg: VmIcons.monitor-off; width: 40px; height: 40px; tint: #9aa1b3; }
+                }
+                Label {
+                    text: root.tr("Нет подключения к экрану", "Display not connected");
+                    color: #eef0f6;
+                    font-size: Theme.f-lg;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                Label {
+                    text: root.status;
+                    visible: root.status != "";
+                    color: #9aa1b3;
+                    font-size: Theme.f-sm;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    Btn {
+                        icon: Icons.back;
+                        text: root.tr("Назад", "Back");
+                        clicked => { root.back(); }
+                    }
+                    // VM off: pause-resume() starts it (the host treats it like the play button)
+                    if root.state == 0: Btn {
+                        primary: true;
+                        icon: Icons.play;
+                        text: root.tr("Запустить", "Start");
+                        clicked => { root.pause-resume(); }
+                    }
+                }
+            }
+        }
+
+        // "click to capture" hint
+        if root.connected && root.has-fb && root.state != 2 && !fs.has-focus: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 18px;
+            width: hint-row.preferred-width;
+            height: 34px;
+            border-radius: 17px;
+            background: #000000b0;
+            border-width: 1px;
+            border-color: #ffffff22;
+            hint-row := HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 8px;
+                alignment: center;
+                Icon { svg: VmIcons.keyboard; width: 16px; height: 16px; tint: #eef0f6; y: (parent.height - self.height) / 2; }
+                Label {
+                    text: root.tr("Щёлкните по экрану, чтобы захватить клавиатуру", "Click the screen to capture the keyboard");
+                    color: #eef0f6;
+                    font-size: Theme.f-sm;
+                }
+            }
+        }
+    }
+
+    // ---- toolbar ----------------------------------------------------------------------------
+    // In fullscreen the toolbar overlays the guest and auto-hides; it is revealed by touching
+    // the top edge, for a moment after entering fullscreen and after Ctrl+Alt+G.
+    property <bool> peek;
+    property <bool> linger;
+    property <bool> bar-hover: reveal.has-hover || bar-ta.has-hover;
+    property <bool> bar-shown: !root.fullscreen || root.bar-hover || root.peek || root.linger;
+
+    changed fullscreen => {
+        if (root.fullscreen) { root.peek = true; }
+    }
+    changed bar-hover => {
+        if (!root.bar-hover) { root.linger = true; }
+    }
+
+    Timer {
+        interval: 2500ms;
+        running: root.peek;
+        triggered => { root.peek = false; }
+    }
+    Timer {
+        interval: 700ms;
+        running: root.linger && !root.bar-hover;
+        triggered => { root.linger = false; }
+    }
+
+    reveal := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: 3px;
+        enabled: root.fullscreen;
+        visible: root.fullscreen;
+    }
+
+    bar := Rectangle {
+        x: 0px;
+        width: root.width;
+        height: root.bar-h;
+        y: root.bar-shown ? 0px : -root.bar-h - 12px;
+        animate y { duration: Theme.med; easing: ease-out; }
+        background: root.fullscreen ? Theme.sidebar : Theme.card;
+        drop-shadow-blur: root.fullscreen && !Theme.low-power ? 18px : 0px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: Theme.shadow;
+
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.border;
+        }
+
+        bar-ta := TouchArea {
+            mouse-cursor: default;
+
+            HorizontalLayout {
+                padding-left: Theme.s2;
+                padding-right: Theme.s3;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: Theme.s2;
+
+                Btn {
+                    icon: Icons.back;
+                    ghost: true;
+                    accessible-label: root.tr("Назад", "Back");
+                    clicked => { root.back(); }
+                }
+
+                HorizontalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Theme.s2;
+                    padding-left: Theme.s1;
+                    VerticalLayout {
+                        alignment: center;
+                        StatusDot { state: root.state; }
+                    }
+                    Label {
+                        text: root.vm-name;
+                        font-weight: 600;
+                        overflow: elide;
+                        min-width: 40px;
+                    }
+                }
+
+                if !root.compact: HorizontalLayout {
+                    spacing: 6px;
+                    Icon {
+                        svg: VmIcons.keyboard;
+                        width: 15px;
+                        height: 15px;
+                        y: (parent.height - self.height) / 2;
+                        tint: fs.has-focus ? Theme.accent : Theme.text-faint;
+                    }
+                    Label {
+                        text: fs.has-focus
+                            ? root.tr("Ctrl+Alt+G — отпустить ввод", "Ctrl+Alt+G releases input")
+                            : root.tr("Щелчок по экрану — захват ввода", "Click the screen to capture input");
+                        font-size: Theme.f-xs;
+                        color: Theme.text-faint;
+                    }
+                }
+
+                Btn {
+                    // fixed width: the toolbar must not jump when Pause turns into Resume
+                    min-width: root.compact ? 36px : (root.lang == 1 ? 104px : 136px);
+                    icon: root.state == 2 ? Icons.play : Icons.pause;
+                    text: root.compact ? "" : (root.state == 2 ? root.tr("Продолжить", "Resume") : root.tr("Пауза", "Pause"));
+                    accessible-label: root.state == 2 ? root.tr("Продолжить", "Resume") : root.tr("Пауза", "Pause");
+                    enabled: root.state != 0;
+                    clicked => { root.pause-resume(); }
+                }
+
+                Btn {
+                    icon: VmIcons.keyboard;
+                    text: root.compact ? "" : "Ctrl+Alt+Del";
+                    accessible-label: "Ctrl+Alt+Del";
+                    enabled: root.connected && root.state == 1;
+                    clicked => { root.ctrl-alt-del(); }
+                }
+
+                Segmented {
+                    items: [root.tr("Вписать", "Fit"), "1:1", root.tr("Растянуть", "Stretch")];
+                    width: root.lang == 1 ? 190px : 250px;
+                    current <=> root.scale-mode;
+                    changed(i) => { root.scale-mode-changed(i); }
+                }
+
+                Btn {
+                    icon: root.fullscreen ? VmIcons.minimize : VmIcons.maximize;
+                    ghost: true;
+                    accessible-label: root.fullscreen ? root.tr("Выйти из полноэкранного режима", "Exit fullscreen")
+                        : root.tr("Полноэкранный режим", "Fullscreen");
+                    clicked => { root.toggle-fullscreen(); }
+                }
+
+                Btn {
+                    icon: VmIcons.power;
+                    ghost: true;
+                    accessible-label: root.tr("Выключить", "Shut down");
+                    enabled: root.state != 0;
+                    clicked => { root.shutdown(); }
+                }
+            }
+        }
+    }
+}

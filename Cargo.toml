@@ -1,0 +1,38 @@
+[package]
+name = "vmforge"
+version = "0.1.0"
+edition = "2021"
+description = "Fast, beautiful QEMU front-end"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.1"
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030"] }
+toml = "1.2.3"
+ureq = "3.5.2"
+png = { version = "0.18", optional = true }
+
+# System-shortcut capture on the VM screen (src/kbgrab.rs): Wayland inhibitor / X11 keyboard grab.
+[target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = "0.6"
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+x11rb = "0.13"
+
+[features]
+# Scripted end-to-end GUI run (src/e2e.rs), see VMFORGE_E2E. Off by default.
+e2e = ["dep:png"]
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,61 @@
+# VMForge stage 3 (reconstructed; there is no git history): the stage-4 dump (stage4.txt) with the
+# stage-3 builder's differences put back, matching the `base` variant of
+# tools/bench/results/2026-12-10-baseline.md ("base ~ stage 3"):
+#   - network: QEMU user-mode (slirp) instead of passt
+#   - topology: threads=2 for an even vCPU count >= 4 (cores=2,threads=2)
+#   - disk: one iothread, num-queues not written (QEMU 10 default = vCPUs, so the same queues)
+#   - image on a copy-on-write btrfs dir (no NOCOW): run without `--nocow stage3`
+# Firmware, CPU model, RAM, devices and audio are the same as stage 4 so only the stage-4 changes differ.
+/usr/bin/qemu-system-x86_64
+-name
+guest=Linux,debug-threads=on
+-nodefaults
+-no-user-config
+-machine
+q35,accel=kvm
+-cpu
+host
+-smp
+4,sockets=1,cores=2,threads=2
+-m
+4096M
+-drive
+if=pflash,format=qcow2,unit=0,readonly=on,file=/usr/share/edk2/ovmf/OVMF_CODE_4M.qcow2
+-drive
+if=pflash,format=qcow2,unit=1,file=/usr/share/edk2/ovmf/OVMF_VARS_4M.qcow2
+-object
+iothread,id=io0
+-drive
+if=none,id=d0,file={DISK},format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap
+-device
+virtio-blk-pci,drive=d0,iothread=io0,bootindex=1
+-drive
+if=none,id=cd0,media=cdrom,readonly=on,file={ISO}
+-device
+ide-cd,drive=cd0,bus=ide.1,bootindex=0
+-netdev
+user,id=n0
+-device
+virtio-net-pci,netdev=n0,id=net0,mac=52:54:00:bc:98:63
+-device
+virtio-balloon-pci,id=balloon0,free-page-reporting=on
+-device
+virtio-rng-pci
+-device
+qemu-xhci,id=xhci
+-device
+usb-tablet,bus=xhci.0
+-audiodev
+pipewire,id=snd0
+-device
+intel-hda
+-device
+hda-duplex,audiodev=snd0
+-device
+virtio-vga,max_hostmem=128M
+-display
+none
+-vnc
+unix:/run/user/1000/vmforge/argv/vnc.sock
+-qmp
+unix:/run/user/1000/vmforge/argv/qmp.sock,server=on,wait=off

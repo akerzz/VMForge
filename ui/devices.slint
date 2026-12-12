@@ -1,0 +1,697 @@
+// Stage 5 sections of the VM detail page: snapshots, shared folders, USB, PCI passthrough (VFIO),
+// plus the confirm / new-snapshot dialogs. All state lives in the `Dev` global (filled by
+// src/devices_ui.rs for the VM shown on the detail page); texts arrive in the UI language.
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Tr } from "tr.slint";
+import { Icons, Icon, Label, Btn, Toggle, Hint } from "components.slint";
+
+export struct SnapItem {
+    name: string,
+    date: string,        // local date/time
+    kind: string,        // "With memory · 412 MB" / "Disk only"
+    with-ram: bool,
+    current: bool,
+    pending: bool,       // RAM restored at the next start
+    tpm: bool,
+    incomplete: bool,
+    mode: int,           // revert: 0 full, 1 resume (RAM at start), 2 disk only (warn), 3 blocked
+    reason: string,      // why (modes 2 and 3)
+}
+
+export struct ShareItem {
+    host: string,
+    tag: string,
+    readonly: bool,
+    help: string,        // guest instructions
+    cmds: [string],      // copyable commands from `help`
+}
+
+export struct UsbItem {
+    label: string,
+    detail: string,      // "046d:c52b · port 1-2 · USB 2.0 · 480 Mbit/s"
+    status: string,
+    present: bool,       // plugged into the host
+    at-start: bool,      // in the VM's config
+    attached: bool,      // attached to the running VM now
+    warn: bool,          // input device / storage / bluetooth
+    access: string,      // why QEMU cannot open it ("" = fine)
+    udev: string,        // command that installs the udev rule
+}
+
+export struct PciItem {
+    index: int,          // position in Dev.pci (callbacks take it)
+    label: string,
+    info: string,        // kind · ids · driver · IOMMU group
+    ok: bool,            // can be added now
+    error: string,       // device-specific blocker ("" = none or only the host-wide one)
+    cmds: [string],
+    warnings: string,
+    added: bool,
+    vga: bool,           // class 0x0300: x-vga possible
+    x-vga: bool,
+    rom: string,         // vBIOS file ("" = none)
+}
+
+export global Dev {
+    // ---- snapshots ----
+    in property <[SnapItem]> snaps;
+    in property <bool> snap-loaded;
+    in property <string> snap-error;         // listing failed
+    in property <string> snap-create-lock;   // why "Take snapshot" is disabled
+    in property <string> snap-notes;         // listing notes (one per line)
+    in property <bool> snap-busy;            // a snapshot job of this VM runs
+    in property <float> snap-progress: -1;   // 0..1, -1 = unknown
+    in property <string> snap-op;            // "Creating snapshot “X”…"
+    in-out property <bool> snap-dialog;
+    in-out property <string> snap-name;
+    pure callback snap-validate(string) -> string;
+    callback snap-open-dialog();
+    callback snap-create(string);
+    callback snap-revert(int);
+    callback snap-delete(int);
+    // ---- shared folders ----
+    in property <[ShareItem]> shares;
+    in property <string> share-add-lock;
+    in property <string> share-remove-lock;
+    in property <string> share-backend;      // "virtio-fs" / "virtio-9p" ("" = none)
+    in property <bool> share-backend-live;   // in use now (running) vs. planned (off)
+    in property <bool> share-busy;
+    in-out property <bool> share-form;
+    in-out property <int> share-open: -1;    // row whose guest instructions are expanded
+    in-out property <string> share-path;
+    in-out property <string> share-tag;
+    in-out property <bool> share-ro;
+    in-out property <string> share-path-error;
+    in-out property <string> share-tag-error;
+    callback share-pick();
+    callback share-path-edited(string);
+    callback share-tag-edited(string);
+    callback share-add();
+    callback share-remove(int);
+    callback share-set-ro(int, bool);
+    // ---- USB ----
+    in property <[UsbItem]> usb;
+    in property <bool> usb-busy;
+    in property <bool> usb-loaded;
+    callback usb-at-start(int, bool);
+    callback usb-attach(int, bool);          // row, true = attach / false = detach
+    // ---- PCI passthrough ----
+    in property <[PciItem]> pci;
+    in property <[PciItem]> pci-added;       // the added subset of `pci`
+    in property <bool> pci-loaded;
+    in property <string> pci-host;           // host-wide blocker with the steps ("" = ready)
+    in property <[string]> pci-host-cmds;
+    in property <string> pci-lock;           // edit lock (VM not off)
+    in property <string> pci-notes;          // consequences when the list is non-empty
+    in property <bool> pci-busy;
+    callback pci-toggle(int, bool);
+    callback pci-xvga(int, bool);
+    callback pci-rom(int);                   // pick a vBIOS file (or clear it when set)
+    // ---- confirm dialog (opened by the host) ----
+    in-out property <bool> confirm-open;
+    in property <string> confirm-title;
+    in property <string> confirm-text;
+    in property <string> confirm-ok;
+    in property <bool> confirm-danger;
+    callback confirm-accept();
+    callback confirm-cancel();
+    // a command was copied to the clipboard
+    callback copied(string);
+    // scroll the detail page to a section (see DetailPage.reveal; reset to 0 before reuse)
+    in-out property <int> reveal;
+    // show every PCI device although the host is not ready for passthrough
+    in-out property <bool> pci-all;
+}
+
+// Small rounded tag.
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: Theme.accent;
+    height: 20px;
+    border-radius: 6px;
+    background: tint.with-alpha(0.16);
+    horizontal-stretch: 0;
+    HorizontalLayout {
+        padding-left: 7px; padding-right: 7px;
+        Label { text: root.text; font-size: Theme.f-xs; font-weight: 600; color: root.tint; }
+    }
+}
+
+// A shell command in monospace (selectable) with a copy button.
+export component CmdLine inherits Rectangle {
+    in property <string> text;
+    border-radius: 8px;
+    background: Theme.bg;
+    border-width: 1px;
+    border-color: Theme.border;
+    HorizontalLayout {
+        padding: 4px; padding-left: 10px; spacing: 6px;
+        ti := TextInput {
+            text: root.text;
+            read-only: true;
+            single-line: false;
+            wrap: char-wrap;
+            font-family: "monospace";
+            font-size: Theme.f-xs;
+            color: Theme.text;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            min-width: 40px;
+            selection-background-color: Theme.accent.with-alpha(0.35);
+            selection-foreground-color: Theme.text;
+        }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 0;
+            Btn {
+                width: 30px; height: 28px; ghost: true; icon: Icons.copy;
+                accessible-label: Tr.t("Скопировать команду", "Copy command");
+                clicked => {
+                    ti.select-all();
+                    ti.copy();
+                    ti.clear-selection();
+                    Dev.copied(root.text);
+                }
+            }
+        }
+    }
+}
+
+// One list row background.
+component Row inherits Rectangle {
+    in property <bool> dim: false;
+    border-radius: 10px;
+    background: Theme.elevated.with-alpha(Theme.dark ? 0.55 : 0.6);
+    opacity: dim ? 0.75 : 1;
+}
+
+// Progress of a running job (value -1 = unknown).
+component Progress inherits Rectangle {
+    in property <float> value: -1;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.elevated;
+    Rectangle {
+        x: 0;
+        width: root.value >= 0 ? parent.width * clamp(root.value, 0, 1) : parent.width * 0.3;
+        border-radius: 3px;
+        background: root.value >= 0 ? Theme.accent : Theme.accent.with-alpha(0.5);
+    }
+}
+
+// ---------------------------------------------------------------------------------- snapshots
+
+export component SnapshotsBody inherits VerticalLayout {
+    in property <bool> running;
+    in property <bool> compact;
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1; spacing: 2px;
+            Label {
+                text: !Dev.snap-loaded ? Tr.t("Загрузка списка…", "Loading…")
+                    : Dev.snaps.length == 0 ? Tr.t("Снимков пока нет", "No snapshots yet")
+                    : Tr.t("Снимков: ", "Snapshots: ") + Dev.snaps.length;
+                font-weight: 550;
+            }
+            Label {
+                text: running ? Tr.t("Снимок работающей ВМ сохраняет диск и память: откат вернёт запущенные программы.",
+                                     "A snapshot of a running VM saves disk and memory: reverting brings running programs back.")
+                              : Tr.t("Снимок выключенной ВМ сохраняет только диск.", "A snapshot of a powered-off VM saves the disk only.");
+                font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 0;
+            Btn {
+                primary: true; icon: Icons.camera;
+                text: compact ? "" : Tr.t("Создать снимок", "Take snapshot");
+                accessible-label: Tr.t("Создать снимок", "Take snapshot");
+                enabled: !Dev.snap-busy && Dev.snap-create-lock == "";
+                clicked => { Dev.snap-open-dialog(); }
+            }
+        }
+    }
+    if Dev.snap-create-lock != "": Hint { text: Dev.snap-create-lock; }
+    if Dev.snap-error != "": Hint { warning: true; text: Dev.snap-error; }
+    if Dev.snap-notes != "": Hint { info: true; text: Dev.snap-notes; }
+    if Dev.snap-busy: VerticalLayout {
+        spacing: 6px;
+        Label { text: Dev.snap-op; font-size: Theme.f-sm; color: Theme.text-dim; wrap: word-wrap; }
+        Progress { value: Dev.snap-progress; }
+    }
+    for s[i] in Dev.snaps: Row {
+        HorizontalLayout {
+            padding: 10px; padding-left: 12px; spacing: 10px;
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 0;
+                Icon { svg: s.with-ram ? Icons.memory : Icons.disk; tint: s.current ? Theme.accent : Theme.text-dim; }
+            }
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 1; spacing: 3px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Label { text: s.name; font-weight: 600; overflow: elide; horizontal-stretch: 1; min-width: 40px; }
+                    if s.current: Badge { text: Tr.t("текущий", "current"); }
+                    if s.tpm: Badge { text: "TPM"; tint: Theme.text-dim; }
+                }
+                Label { text: s.date + " · " + s.kind; font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap; }
+                if s.pending: Hint { info: true; text: Tr.t("Память будет восстановлена при следующем запуске", "Memory is restored at the next start"); }
+                if s.incomplete: Hint { warning: true; text: Tr.t("Снимок есть не на всех образах дисков", "The snapshot is missing on some disk images"); }
+                if s.mode == 1: Hint { info: true; text: Tr.t("Откат: диск — сейчас, память — при запуске", "Revert: disk now, memory at the next start"); }
+                if s.mode >= 2 && s.reason != "": Hint { warning: s.mode == 2; text: s.reason; }
+            }
+            VerticalLayout {
+                alignment: center; horizontal-stretch: 0;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Btn {
+                        icon: Icons.undo;
+                        text: compact ? "" : Tr.t("Откатить", "Revert");
+                        accessible-label: Tr.t("Откатить к снимку ", "Revert to snapshot ") + s.name;
+                        enabled: !Dev.snap-busy && s.mode != 3;
+                        clicked => { Dev.snap-revert(i); }
+                    }
+                    Btn {
+                        icon: Icons.trash; ghost: true; danger: true;
+                        accessible-label: Tr.t("Удалить снимок ", "Delete snapshot ") + s.name;
+                        enabled: !Dev.snap-busy;
+                        clicked => { Dev.snap-delete(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------- shared folders
+
+export component SharesBody inherits VerticalLayout {
+    in property <bool> running;
+    in property <bool> compact;
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 1; spacing: 2px;
+            Label {
+                text: Dev.shares.length == 0 ? Tr.t("Общих папок нет", "No shared folders") : Tr.t("Папок: ", "Folders: ") + Dev.shares.length;
+                font-weight: 550;
+            }
+            Label {
+                text: Dev.share-backend == "" ? Tr.t("Папка хоста, доступная гостю по метке", "A host folder the guest mounts by its tag")
+                    : (Dev.share-backend-live ? Tr.t("Сейчас используется: ", "In use now: ") : Tr.t("Будет использован: ", "Will use: ")) + Dev.share-backend;
+                font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 0;
+            Btn {
+                icon: Icons.plus;
+                text: compact ? "" : Tr.t("Добавить папку", "Add folder");
+                accessible-label: Tr.t("Добавить папку", "Add folder");
+                enabled: !Dev.share-form && !Dev.share-busy && Dev.share-add-lock == "";
+                clicked => {
+                    Dev.share-path = ""; Dev.share-tag = ""; Dev.share-ro = false;
+                    Dev.share-path-error = ""; Dev.share-tag-error = "";
+                    Dev.share-form = true;
+                }
+            }
+        }
+    }
+    if Dev.share-add-lock != "": Hint { text: Dev.share-add-lock; }
+    if Dev.share-remove-lock != "" && Dev.share-remove-lock != Dev.share-add-lock && Dev.shares.length > 0: Hint { text: Dev.share-remove-lock; }
+    // new folder form
+    if Dev.share-form: Row {
+        VerticalLayout {
+            padding: 12px; spacing: 8px;
+            Label { text: Tr.t("Новая общая папка", "New shared folder"); font-weight: 600; }
+            HorizontalLayout {
+                spacing: 8px;
+                LineEdit {
+                    horizontal-stretch: 1;
+                    text: Dev.share-path;
+                    placeholder-text: Tr.t("Папка на хосте", "Folder on the host");
+                    accessible-label: Tr.t("Папка на хосте", "Folder on the host");
+                    edited(t) => { Dev.share-path-edited(t); }
+                }
+                Btn { icon: Icons.folder; text: compact ? "" : Tr.t("Обзор…", "Browse…"); accessible-label: Tr.t("Выбрать папку", "Choose folder"); clicked => { Dev.share-pick(); } }
+            }
+            if Dev.share-path-error != "": Hint { warning: true; text: Dev.share-path-error; }
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 0;
+                    Label { text: Tr.t("Метка", "Tag"); font-size: Theme.f-sm; color: Theme.text-dim; }
+                }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    text: Dev.share-tag;
+                    placeholder-text: "docs";
+                    accessible-label: Tr.t("Метка для монтирования в госте", "Tag the guest mounts");
+                    edited(t) => { Dev.share-tag-edited(t); }
+                }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 0;
+                    Toggle { checked <=> Dev.share-ro; accessible-label: Tr.t("Только чтение", "Read-only"); }
+                }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 0;
+                    Label { text: Tr.t("Только чтение", "Read-only"); font-size: Theme.f-sm; }
+                }
+            }
+            if Dev.share-tag-error != "": Hint { warning: true; text: Dev.share-tag-error; }
+            HorizontalLayout {
+                spacing: 8px; alignment: end;
+                Btn { text: Tr.t("Отмена", "Cancel"); ghost: true; clicked => { Dev.share-form = false; } }
+                Btn {
+                    text: Tr.t("Добавить", "Add"); primary: true; icon: Icons.check;
+                    enabled: !Dev.share-busy && Dev.share-path != "" && Dev.share-tag != "" && Dev.share-path-error == "" && Dev.share-tag-error == "";
+                    clicked => { Dev.share-add(); }
+                }
+            }
+        }
+    }
+    for f[i] in Dev.shares: Row {
+        property <bool> open: Dev.share-open == i;
+        VerticalLayout {
+            padding: 10px; padding-left: 12px; spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout { alignment: center; Icon { svg: Icons.folder; tint: Theme.accent; } }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 1; spacing: 3px;
+                    Label { text: f.host; font-weight: 600; wrap: char-wrap; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Badge { text: f.tag; tint: Theme.text-dim; }
+                        if f.readonly: Badge { text: Tr.t("только чтение", "read-only"); tint: Theme.warn; }
+                        Rectangle {}
+                    }
+                }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 0;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center; horizontal-stretch: 0;
+                            Toggle {
+                                checked: f.readonly;
+                                enabled: !Dev.share-busy && Dev.share-add-lock == "" && Dev.share-remove-lock == "";
+                                accessible-label: Tr.t("Только чтение", "Read-only");
+                                toggled(on) => { Dev.share-set-ro(i, on); }
+                            }
+                        }
+                        if !compact: VerticalLayout {
+                            alignment: center; horizontal-stretch: 0;
+                            Label { text: Tr.t("Только чтение", "Read-only"); font-size: Theme.f-xs; color: Theme.text-dim; }
+                        }
+                        Btn {
+                            icon: Icons.info; ghost: !open;
+                            accessible-label: Tr.t("Как подключить в госте", "How to mount in the guest");
+                            clicked => { Dev.share-open = open ? -1 : i; }
+                        }
+                        Btn {
+                            icon: Icons.trash; ghost: true; danger: true;
+                            accessible-label: Tr.t("Убрать папку ", "Remove folder ") + f.tag;
+                            enabled: !Dev.share-busy && Dev.share-remove-lock == "";
+                            clicked => { Dev.share-remove(i); }
+                        }
+                    }
+                }
+            }
+            if open: VerticalLayout {
+                spacing: 6px;
+                Label { text: Tr.t("Как подключить в гостевой ОС", "How to mount in the guest"); font-size: Theme.f-sm; font-weight: 600; }
+                Label { text: f.help; font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap; }
+                for c in f.cmds: CmdLine { text: c; }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------- USB
+
+export component UsbBody inherits VerticalLayout {
+    in property <bool> running;
+    in property <bool> compact;
+    spacing: 10px;
+    Label {
+        text: running ? Tr.t("«Подключить» передаёт устройство работающей ВМ сейчас (хост его теряет); «при запуске» — подключать при каждом старте.",
+                             "“Attach” hands the device to the running VM now (the host loses it); “at start” attaches it on every start.")
+                      : Tr.t("Отмеченные устройства подключаются к ВМ при запуске (хост их теряет на это время).",
+                             "Checked devices are attached when the VM starts (the host loses them meanwhile).");
+        font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap;
+    }
+    if Dev.usb-loaded && Dev.usb.length == 0: Hint { info: true; text: Tr.t("USB-устройства не найдены.", "No USB devices found."); }
+    for u[i] in Dev.usb: Row {
+        dim: !u.present;
+        VerticalLayout {
+            padding: 10px; padding-left: 12px; spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 0;
+                    Icon { svg: u.access != "" ? Icons.lock : u.warn ? Icons.warn : Icons.usb;
+                           tint: u.attached ? Theme.ok : u.access != "" ? Theme.text-faint : u.warn ? Theme.warn : Theme.text-dim; }
+                }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 1; spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Label { text: u.label; font-weight: 600; overflow: elide; horizontal-stretch: 1; min-width: 40px; }
+                        if u.attached: Badge { text: Tr.t("в ВМ", "in VM"); tint: Theme.ok; }
+                    }
+                    Label { text: u.detail; font-size: Theme.f-xs; color: Theme.text-faint; wrap: word-wrap; }
+                    if u.access == "": Label {
+                        text: u.status; font-size: Theme.f-xs; wrap: word-wrap;
+                        color: u.warn && !u.attached ? Theme.warn : Theme.text-dim;
+                    }
+                }
+                if running: VerticalLayout {
+                    alignment: center; horizontal-stretch: 0;
+                    Btn {
+                        text: u.attached ? Tr.t("Отключить", "Detach") : Tr.t("Подключить", "Attach");
+                        enabled: !Dev.usb-busy && (u.attached || (u.present && u.access == ""));
+                        clicked => { Dev.usb-attach(i, !u.attached); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center; spacing: 2px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Toggle {
+                            checked: u.at-start;
+                            enabled: !Dev.usb-busy && (u.at-start || u.present);
+                            accessible-label: Tr.t("Подключать при запуске: ", "Attach at start: ") + u.label;
+                            toggled(on) => { Dev.usb-at-start(i, on); }
+                        }
+                    }
+                    Label { text: Tr.t("при запуске", "at start"); font-size: Theme.f-xs; color: Theme.text-faint; horizontal-alignment: center; }
+                }
+            }
+            if u.access != "": Hint { text: u.access; }
+            if u.access != "" && u.udev != "": CmdLine { text: u.udev; }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------- PCI passthrough
+
+export component PciBody inherits VerticalLayout {
+    in property <bool> compact;
+    spacing: 10px;
+    Label {
+        text: Tr.t("Отдаёт ВМ реальное PCI-устройство (видеокарту, контроллер). VMForge не меняет драйверы хоста — только показывает, что сделать.",
+                   "Gives the VM a real PCI device (GPU, controller). VMForge never changes host drivers — it only shows what to do.");
+        font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap;
+    }
+    if !Dev.pci-loaded: Label { text: Tr.t("Проверка хоста…", "Checking the host…"); font-size: Theme.f-sm; color: Theme.text-faint; }
+    if Dev.pci-host != "": Row {
+        VerticalLayout {
+            padding: 12px; spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                Icon { svg: Icons.warn; tint: Theme.warn; width: 16px; height: 16px; }
+                Label { text: Tr.t("Требуется настройка хоста", "Host setup needed"); font-weight: 600; color: Theme.warn; font-size: Theme.f-sm; horizontal-stretch: 1; }
+            }
+            Label { text: Dev.pci-host; font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap; }
+            for c in Dev.pci-host-cmds: CmdLine { text: c; }
+        }
+    }
+    if Dev.pci-lock != "": Hint { text: Dev.pci-lock; }
+    if Dev.pci-notes != "": Hint { info: true; text: Dev.pci-notes; }
+    if Dev.pci-host != "" && Dev.pci.length > 0: HorizontalLayout {
+        alignment: start;
+        Btn {
+            ghost: true;
+            text: Dev.pci-all ? Tr.t("Скрыть устройства", "Hide devices") : Tr.t("Показать устройства (", "Show devices (") + Dev.pci.length + ")";
+            clicked => { Dev.pci-all = !Dev.pci-all; }
+        }
+    }
+    // While the host is not ready every device shows the same blocker: listed on demand.
+    for p in Dev.pci-host == "" || Dev.pci-all ? Dev.pci : Dev.pci-added: Row {
+        property <int> i: p.index;
+        dim: !p.ok && !p.added;
+        VerticalLayout {
+            padding: 10px; padding-left: 12px; spacing: 8px;
+            HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout { alignment: center; Icon { svg: Icons.chip; tint: p.added ? Theme.accent : Theme.text-dim; } }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 1; spacing: 2px;
+                    Label { text: p.label; font-weight: 600; wrap: word-wrap; }
+                    Label { text: p.info; font-size: Theme.f-xs; color: Theme.text-faint; wrap: word-wrap; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Badge {
+                            text: p.ok ? Tr.t("Готово к пробросу", "Ready for passthrough") : Tr.t("Требуется настройка хоста", "Host setup needed");
+                            tint: p.ok ? Theme.ok : Theme.text-dim;
+                        }
+                        if p.added: Badge { text: Tr.t("добавлено", "added"); }
+                        Rectangle {}
+                    }
+                }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 0;
+                    Toggle {
+                        checked: p.added;
+                        enabled: !Dev.pci-busy && Dev.pci-lock == "" && (p.added || p.ok);
+                        accessible-label: Tr.t("Пробросить ", "Pass through ") + p.label;
+                        toggled(on) => { Dev.pci-toggle(i, on); }
+                    }
+                }
+            }
+            if p.warnings != "": Hint { warning: true; text: p.warnings; }
+            if p.error != "": Label { text: p.error; font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap; }
+            for c in p.cmds: CmdLine { text: c; }
+            if p.added && p.vga: HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 1;
+                    Label { text: Tr.t("Основная видеокарта гостя (x-vga)", "Primary guest GPU (x-vga)"); font-size: Theme.f-sm; }
+                }
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 0;
+                    Toggle {
+                        checked: p.x-vga;
+                        enabled: !Dev.pci-busy && Dev.pci-lock == "";
+                        accessible-label: Tr.t("Основная видеокарта гостя (x-vga)", "Primary guest GPU (x-vga)");
+                        toggled(on) => { Dev.pci-xvga(i, on); }
+                    }
+                }
+            }
+            if p.added: HorizontalLayout {
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center; horizontal-stretch: 1;
+                    Label { text: p.rom == "" ? Tr.t("vBIOS: из устройства", "vBIOS: from the device") : "vBIOS: " + p.rom; font-size: Theme.f-xs; color: Theme.text-dim; wrap: char-wrap; }
+                }
+                Btn {
+                    text: p.rom == "" ? Tr.t("Файл vBIOS…", "vBIOS file…") : Tr.t("Убрать vBIOS", "Clear vBIOS");
+                    ghost: true;
+                    enabled: !Dev.pci-busy && Dev.pci-lock == "";
+                    clicked => { Dev.pci-rom(i); }
+                }
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------ dialogs
+
+component DialogCard inherits Rectangle {
+    border-radius: Theme.r-card;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: Theme.low-power ? 0px : 32px;
+    drop-shadow-color: Theme.shadow;
+}
+
+// Modal yes/no question; the host decides what "OK" does.
+export component ConfirmDialog inherits Rectangle {
+    background: #00000080;
+    TouchArea { }   // swallow clicks behind the dialog
+    card := DialogCard {
+        width: min(480px, root.width - 32px);
+        height: lay.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: max(16px, (root.height - self.height) / 2);
+        lay := VerticalLayout {
+            padding: 20px; spacing: 14px;
+            HorizontalLayout {
+                spacing: 10px;
+                Icon { svg: Dev.confirm-danger ? Icons.warn : Icons.info; tint: Dev.confirm-danger ? Theme.danger : Theme.accent; y: 4px; }
+                Label { text: Dev.confirm-title; font-size: Theme.f-lg; font-weight: 650; wrap: word-wrap; horizontal-stretch: 1; }
+            }
+            Label { text: Dev.confirm-text; font-size: Theme.f-sm; color: Theme.text-dim; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px; alignment: end;
+                Btn { text: Tr.t("Отмена", "Cancel"); ghost: true; clicked => { Dev.confirm-open = false; Dev.confirm-cancel(); } }
+                Btn {
+                    text: Dev.confirm-ok; primary: true; danger: Dev.confirm-danger;
+                    clicked => { Dev.confirm-open = false; Dev.confirm-accept(); }
+                }
+            }
+        }
+    }
+}
+
+// "Take snapshot": name (prefilled), what it will contain.
+export component SnapDialog inherits Rectangle {
+    in property <bool> running;
+    property <string> problem: Dev.snap-validate(Dev.snap-name);
+    background: #00000080;
+    TouchArea { }
+    // Escape from the name field closes the dialog (the field does not handle it).
+    FocusScope {
+        x: 0; y: 0; width: root.width; height: root.height;
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { Dev.snap-dialog = false; return accept; }
+            reject
+        }
+    DialogCard {
+        width: min(460px, root.width - 32px);
+        height: lay.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: max(16px, (root.height - self.height) / 2);
+        lay := VerticalLayout {
+            padding: 20px; spacing: 14px;
+            HorizontalLayout {
+                spacing: 10px;
+                Icon { svg: Icons.camera; tint: Theme.accent; y: 4px; }
+                Label { text: Tr.t("Новый снимок", "New snapshot"); font-size: Theme.f-lg; font-weight: 650; horizontal-stretch: 1; }
+            }
+            name := LineEdit {
+                text <=> Dev.snap-name;
+                placeholder-text: Tr.t("Имя снимка", "Snapshot name");
+                accessible-label: Tr.t("Имя снимка", "Snapshot name");
+                accepted => { if (root.problem == "" && !Dev.snap-busy) { Dev.snap-dialog = false; Dev.snap-create(Dev.snap-name); } }
+            }
+            if problem != "": Hint { warning: true; text: problem; }
+            HorizontalLayout {
+                spacing: 8px;
+                Icon { svg: running ? Icons.memory : Icons.disk; tint: Theme.text-dim; width: 16px; height: 16px; y: 1px; }
+                Label {
+                    text: running ? Tr.t("С памятью: сохраняются диск и состояние запущенных программ. Занимает место около объёма используемой ОЗУ, ВМ на это время замирает.",
+                                         "With memory: saves the disk and the running programs. Takes about as much space as the RAM in use; the VM freezes meanwhile.")
+                                  : Tr.t("Только диск: ВМ выключена.", "Disk only: the VM is powered off.");
+                    font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap; horizontal-stretch: 1;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px; alignment: end;
+                Btn { text: Tr.t("Отмена", "Cancel"); ghost: true; clicked => { Dev.snap-dialog = false; } }
+                Btn {
+                    text: Tr.t("Создать", "Create"); primary: true; icon: Icons.check;
+                    enabled: root.problem == "" && !Dev.snap-busy;
+                    clicked => { Dev.snap-dialog = false; Dev.snap-create(Dev.snap-name); }
+                }
+            }
+        }
+    }
+    }
+    init => { name.focus(); }
+}

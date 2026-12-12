@@ -1,0 +1,9 @@
+/target
+# machine-local build settings (PKG_CONFIG_PATH), see README
+/.cargo/config.toml
+# VM images / downloads never belong in the repo
+*.iso
+*.part
+*.qcow2
+*.img
+__pycache__/

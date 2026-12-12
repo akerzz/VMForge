@@ -1,0 +1,1341 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Wizard, WizTr } from "wizard.slint";
+import { VmScreen } from "vmscreen.slint";
+import { Icons, Icon, Card, Label, Btn, Toggle, Segmented, ZoneSlider, Sparkline, StatusDot, Hint } from "components.slint";
+
+import { Tr } from "tr.slint";
+import { Dev, SnapItem, ShareItem, UsbItem, PciItem, SnapshotsBody, SharesBody, UsbBody, PciBody, ConfirmDialog, SnapDialog } from "devices.slint";
+
+export { Theme, Tr, Dev, SnapItem, ShareItem, UsbItem, PciItem }
+
+// App preferences shown on the Settings page (persisted by the host, see src/prefs.rs).
+// Theme / accent / language / low-power live in Theme and Tr; this holds the renderer state.
+export global AppPrefs {
+    in-out property <int> renderer: 0;          // requested: 0 auto, 1 GPU, 2 software
+    in property <int> renderer-at-start: 0;     // what this process was started with
+    in property <int> active: 0;                // 0 GPU (FemtoVG), 1 software, 2 SLINT_BACKEND
+    in property <int> why: 0;                   // software because: 0 -, 1 chosen, 2 low-power, 3 GPU failed
+    in property <string> detail;                // SLINT_BACKEND value or the GPU error text
+    callback changed();                         // a persisted preference changed: save it
+}
+
+export struct VmData {
+    id: string,
+    name: string,
+    os: string,
+    glyph: string,
+    tint: color,
+    state: int,          // 0 off, 1 running, 2 paused
+    cpus: int,
+    ram-mb: int,
+    disk-gb: int,
+    cpu-load: float,
+    line: string,
+    area: string,
+}
+
+export struct CatalogItem {
+    name: string,
+    version: string,     // "" = latest
+    vendor: string,
+    size-ru: string,
+    size-en: string,
+    glyph: string,
+    tint: color,
+    state: int,          // 0 idle, 1 busy (checksum/cancel), 2 downloading, 3 paused, 4 verifying, 5 ready, 6 failed, 7 manual
+    progress: float,     // 0..1, -1 unknown
+    info-ru: string,     // status line: progress/speed/ETA, or the failure reason
+    info-en: string,
+    can-cancel: bool,
+}
+
+export struct Metric {
+    title: string,
+    value: string,
+    line: string,
+    area: string,
+    hint: string,        // shown instead of the chart when there is no data (e.g. "—")
+}
+
+// Live facts about the selected running VM (empty strings while it is off).
+export struct VmRuntime {
+    net: string,         // network backend in use, e.g. "passt" / "bridge virbr0 + vhost-net"
+    cpu: string,         // placement, e.g. "vCPU 0→P0, 1→P2 · cap 50%"
+}
+
+// Editable VM settings (the draft on the detail page and the saved state from the host).
+export struct VmSettings {
+    name: string,
+    cpus: int,
+    ram-mb: int,
+    balloon: bool,
+    balloon-target-mb: int,  // live guest RAM (virtio-balloon), <= ram-mb
+    disk-gb: int,
+    gpu-mode: int,           // 0 none, 1 virtio 3D, 2 passthrough
+    vram-mb: int,
+    display-mode: int,       // 0 in-app, 1 separate window
+    uefi: bool,
+    secure-boot: bool,
+    tpm: bool,
+    net-mode: int,           // 0 auto, 1 user (slirp NAT), 2 passt, 3 bridge
+    net-bridge: string,      // host bridge for bridge (and auto) mode
+    cpu-cap: int,            // % of the VM's vCPUs, 100 = no cap (live)
+    pin-vcpus: bool,         // live
+    hugepages: bool,
+    disk-multi-iothread: bool, // cold: virtio-blk queues over min(vCPUs, 4) iothreads
+}
+
+// Per-control lock reason, already in the UI language. Empty = editable.
+export struct VmLocks {
+    cpus: string,
+    ram: string,
+    balloon: string,
+    balloon-target: string,
+    disk: string,
+    gpu: string,              // whole GPU selector
+    gpu-modes: [string],      // per option: none, virtio 3D, passthrough
+    gpu-modes-hint: string,   // why some options are unavailable (one line per option)
+    vram: string,
+    display: string,          // whole display selector
+    display-modes: [string],  // per option: in-app, window
+    display-modes-hint: string,
+    uefi: string,
+    secure-boot: string,
+    tpm: string,
+    cpu-cap: string,
+    pin: string,
+    net: string,              // whole network selector + bridge name
+    net-modes: [string],      // per option: auto, user, passt, bridge
+    net-modes-hint: string,
+    hugepages: string,
+    disk-iothreads: string,
+}
+
+// Slider ranges for the selected VM.
+export struct VmLimits {
+    cpus-max: int,
+    ram-min: int,
+    ram-max: int,
+    ram-rec-lo: int,
+    ram-rec-hi: int,
+    disk-min: int,  // the page never goes below the saved disk size either
+    disk-max: int,
+    vram-min: int,
+    vram-max: int,
+    cpus-rec-lo: int,
+    cpus-rec-hi: int,
+    ram-danger: int,         // host keeps < 2 GB from here
+    balloon-min: int,
+    preset-cpus: [int],      // saver, balanced, maximum
+    preset-ram: [int],
+    cpu-cap-min: int,
+    cpu-cap-step: int,
+    topology: string,        // host CPU topology, e.g. "4P+4E, 12 threads"
+    net-bridges: [string],   // bridges that exist on the host right now
+    disk-cow: bool,          // disk image on btrfs without NOCOW (fragments; can be optimized)
+    huge-page-kb: int,       // largest hugepage pool with free pages (0 = no pool)
+    huge-free-mb: int,
+}
+
+export global Host {
+    in property <int> ram-mb: 16384;
+    in property <int> cpus: 8;
+    in property <string> accel: "KVM";
+    in property <bool> accel-ok: true;
+    in property <string> summary;
+    in property <string> reason; // why acceleration is unavailable ("" when it works)
+}
+
+component OsBadge inherits Rectangle {
+    in property <string> glyph;
+    in property <color> tint;
+    width: 40px; height: 40px; border-radius: 12px;
+    background: @linear-gradient(135deg, tint 0%, tint.darker(0.35) 100%);
+    Text { text: glyph; color: #ffffff; font-size: 17px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> compact;
+    callback clicked;
+    height: 40px;
+    border-radius: Theme.r-ctl;
+    background: active ? Theme.accent-soft : ta.has-hover ? Theme.elevated.with-alpha(0.6) : transparent;
+    animate background { duration: Theme.fast; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: compact ? 11px : 12px; spacing: 12px;
+        Icon { svg: icon; y: 11px; tint: active ? Theme.accent : Theme.text-dim; }
+        if !compact: Label { text: root.text; color: active ? Theme.text : Theme.text-dim; font-weight: active ? 600 : 400; }
+    }
+}
+
+component VmCard inherits Card {
+    in property <VmData> vm;
+    callback open;
+    callback toggle-run;
+    callback open-screen;
+    hoverable: true;
+    hovered: ta.has-hover;
+    height: 248px;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+    VerticalLayout {
+        padding: 12px; spacing: 10px;
+        // preview
+        Rectangle {
+            height: 118px; border-radius: 10px; clip: true;
+            background: vm.state == 0 ? Theme.elevated
+                : @linear-gradient(160deg, vm.tint.with-alpha(0.55) 0%, Theme.bg 100%);
+            if vm.state != 0 && !Theme.low-power: Rectangle {
+                x: 14px; y: 14px; width: 60%; height: 10px; border-radius: 5px; background: #ffffff30;
+            }
+            if vm.state != 0 && !Theme.low-power: Rectangle {
+                x: 14px; y: 32px; width: 40%; height: 8px; border-radius: 4px; background: #ffffff1c;
+            }
+            if vm.state == 0: Label { text: Tr.t("Выключена", "Powered off"); color: Theme.text-faint; font-size: Theme.f-sm; horizontal-alignment: center; }
+            if vm.state == 2: Rectangle { background: #00000060;
+                Icon { svg: Icons.pause; width: 28px; height: 28px; tint: #ffffff; stroke-width: 3px; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            OsBadge { glyph: vm.glyph; tint: vm.tint; }
+            VerticalLayout {
+                alignment: center; spacing: 2px;
+                Label { text: vm.name; font-weight: 650; overflow: elide; }
+                HorizontalLayout { spacing: 6px;
+                    StatusDot { state: vm.state; y: 5px; }
+                    Label { font-size: Theme.f-xs; color: Theme.text-dim; overflow: elide;
+                        text: (vm.state == 1 ? Tr.t("Работает", "Running") : vm.state == 2 ? Tr.t("Пауза", "Paused") : Tr.t("Выключена", "Off"))
+                            + " · " + vm.cpus + " CPU · " + round(vm.ram-mb / 1024) + Tr.t(" ГБ", " GB"); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                height: 32px;
+                if vm.state == 1: Sparkline { line: vm.line; area: vm.area; tint: vm.tint; }
+                if vm.state == 1: Label { x: 0; y: 0; text: "CPU " + round(vm.cpu-load) + "%"; font-size: Theme.f-xs; color: Theme.text-dim; }
+            }
+            if vm.state != 0: Btn {
+                width: 36px;
+                icon: Icons.screen;
+                accessible-label: Tr.t("Открыть экран", "Open screen");
+                clicked => { root.open-screen(); }
+            }
+            Btn {
+                width: 36px;
+                primary: vm.state != 1;
+                icon: vm.state == 1 ? Icons.pause : Icons.play;
+                accessible-label: vm.state == 1 ? Tr.t("Пауза", "Pause") : vm.state == 2 ? Tr.t("Продолжить", "Resume") : Tr.t("Запустить", "Start");
+                clicked => { root.toggle-run(); }
+            }
+        }
+    }
+}
+
+component NewVmCard inherits Rectangle {
+    callback clicked;
+    height: 248px;
+    border-radius: Theme.r-card;
+    border-width: 1.5px;
+    border-color: ta.has-hover ? Theme.accent : Theme.border;
+    background: ta.has-hover ? Theme.accent-soft : transparent;
+    animate background, border-color { duration: Theme.med; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    VerticalLayout {
+        alignment: center; spacing: 10px;
+        HorizontalLayout { alignment: center;
+            Rectangle { width: 48px; height: 48px; border-radius: 24px; background: Theme.accent-soft;
+                Icon { svg: Icons.plus; tint: Theme.accent; width: 22px; height: 22px; } } }
+        Label { text: Tr.t("Создать из ISO", "Create from ISO"); horizontal-alignment: center; font-weight: 600; }
+        Label { text: "Ctrl+N"; horizontal-alignment: center; font-size: Theme.f-xs; color: Theme.text-faint; }
+    }
+}
+
+component PageHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 12px;
+    VerticalLayout {
+        alignment: center; spacing: 2px;
+        Label { text: title; font-size: Theme.f-xl; font-weight: 700; }
+        if subtitle != "": Label { text: subtitle; color: Theme.text-dim; font-size: Theme.f-sm; }
+    }
+    @children
+}
+
+component MachinesPage inherits Rectangle {
+    in property <[VmData]> vms;
+    in property <int> columns;
+    callback open(int);
+    callback toggle-run(int);
+    callback open-screen(int);
+    callback new-vm;
+    Flickable {
+        content-height: lay.preferred-height;
+        lay := VerticalLayout {
+            padding: Theme.s6; spacing: Theme.s5;
+            PageHeader {
+                title: Tr.t("Мои машины", "My machines");
+                subtitle: Tr.t("Хост: ", "Host: ") + Host.cpus + " CPU · " + round(Host.ram-mb / 1024) + Tr.t(" ГБ ОЗУ · ", " GB RAM · ") + Host.accel;
+                Rectangle {}
+                Btn { primary: true; icon: Icons.plus; text: Tr.t("Новая ВМ", "New VM"); clicked => { root.new-vm(); } }
+            }
+            if !Host.accel-ok: Card {
+                VerticalLayout { padding: 14px; spacing: 6px;
+                    Hint { warning: true; text: Tr.t("Аппаратное ускорение (" + Host.accel + ") недоступно — ВМ будут работать медленно.",
+                                                     "Hardware acceleration (" + Host.accel + ") unavailable — VMs will be slow."); }
+                    Label { text: Host.reason != "" ? Host.reason : Tr.t("Включите виртуализацию в BIOS/UEFI.", "Enable virtualization in BIOS/UEFI.");
+                            font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap; }
+                } }
+            // responsive grid
+            for row in ceil((vms.length + 1) / columns): HorizontalLayout {
+                spacing: Theme.s4;
+                for c in columns: Rectangle {
+                    property <int> idx: row * columns + c;
+                    height: 248px;
+                    if idx < vms.length: VmCard {
+                        width: parent.width; vm: vms[idx];
+                        open => { root.open(idx); }
+                        toggle-run => { root.toggle-run(idx); }
+                        open-screen => { root.open-screen(idx); }
+                    }
+                    if idx == vms.length: NewVmCard { width: parent.width; clicked => { root.new-vm(); } }
+                }
+            }
+        }
+    }
+}
+
+component SettingRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> hint;
+    spacing: 16px;
+    VerticalLayout {
+        alignment: center; spacing: 2px;
+        Label { text: title; font-weight: 550; }
+        if hint != "": Label { text: hint; font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap; }
+    }
+    @children
+}
+
+component Section inherits Card {
+    in property <string> title;
+    in property <string> icon;
+    VerticalLayout {
+        padding: 20px; spacing: 16px;
+        HorizontalLayout { spacing: 10px;
+            Icon { svg: icon; tint: Theme.accent; }
+            Label { text: title; font-size: Theme.f-lg; font-weight: 650; }
+        }
+        @children
+    }
+}
+
+component MetricCard inherits Card {
+    in property <Metric> m;
+    in property <color> tint;
+    height: 120px;
+    // Equal widths regardless of the value text.
+    min-width: 0px; preferred-width: 100px; horizontal-stretch: 1;
+    VerticalLayout {
+        padding: 14px; spacing: 6px;
+        HorizontalLayout {
+            Label { text: m.title; color: Theme.text-dim; font-size: Theme.f-sm; }
+            Label { text: m.value; horizontal-alignment: right; font-weight: 650; }
+        }
+        if m.line != "" || m.hint == "": Sparkline { line: m.line; area: m.area; tint: tint; }
+        if m.line == "" && m.hint != "": Label { text: m.hint; font-size: Theme.f-xs; color: Theme.text-faint; wrap: word-wrap; vertical-alignment: top; vertical-stretch: 1; }
+    }
+}
+
+// A control's caption with its value on the right; dimmed when the control is locked.
+component ValueLabel inherits Label {
+    font-weight: 700; horizontal-alignment: right; min-width: 90px;
+}
+
+// VM settings editor. Controls edit a local draft (`d-*`); "Apply" hands the whole
+// draft to the host, which reports the outcome via the toast and then pushes the
+// new saved `settings` back — that resets the draft.
+component DetailPage inherits Rectangle {
+    in property <VmData> vm;
+    in property <[Metric]> metrics;
+    in property <VmSettings> saved;
+    in property <VmLocks> locks;
+    in property <VmLimits> limits;
+    in property <bool> busy: false;
+    in property <VmRuntime> runtime;
+    in-out property <bool> advanced: false;
+    // Why bridge `name` cannot be used right now ("" = fine), in the UI language.
+    // `auto`: the name is only the preferred bridge of Auto mode (problems are not errors then).
+    pure callback bridge-check(string, bool, bool) -> string;
+    callback back;
+    callback toggle-run;
+    callback shutdown;
+    callback open-screen;
+    callback apply(VmSettings);
+    callback optimize-disk;
+
+    property <bool> running: vm.state != 0;
+    // Header buttons drop their captions when space is short.
+    property <bool> narrow: root.width < 1040px;
+    // Device-section buttons go icon-only in very narrow windows.
+    property <bool> tight: root.width < 760px;
+
+    // ---- draft ----
+    in-out property <string> d-name;
+    in-out property <float> d-cpus;
+    in-out property <float> d-ram;
+    in-out property <bool> d-balloon;
+    in-out property <float> d-balloon-target;
+    in-out property <float> d-disk;
+    in-out property <int> d-gpu;
+    in-out property <float> d-vram;
+    in-out property <int> d-display;
+    in-out property <bool> d-uefi;
+    in-out property <bool> d-sb;
+    in-out property <bool> d-tpm;
+    in-out property <int> d-net;
+    in-out property <string> d-bridge;
+    in-out property <float> d-cap;
+    in-out property <bool> d-pin;
+    in-out property <bool> d-huge;
+    in-out property <bool> d-multi-io;
+
+    out property <VmSettings> draft: {
+        name: d-name,
+        cpus: round(d-cpus),
+        ram-mb: round(d-ram),
+        balloon: d-balloon,
+        // The live target only matters on a running VM with the balloon on.
+        balloon-target-mb: running && d-balloon ? min(round(d-balloon-target), saved.ram-mb) : min(saved.balloon-target-mb, round(d-ram)),
+        disk-gb: round(d-disk),
+        gpu-mode: d-gpu,
+        vram-mb: round(d-vram),
+        display-mode: d-display,
+        uefi: d-uefi,
+        secure-boot: d-uefi && d-sb,
+        tpm: d-uefi && d-tpm,
+        net-mode: d-net,
+        net-bridge: d-bridge,
+        cpu-cap: round(d-cap),
+        pin-vcpus: d-pin,
+        hugepages: d-huge,
+        disk-multi-iothread: d-multi-io,
+    };
+    out property <bool> dirty: draft != saved;
+    property <bool> name-ok: draft.name != "";
+
+    public function reset() {
+        d-name = saved.name;
+        d-cpus = saved.cpus;
+        d-ram = saved.ram-mb;
+        d-balloon = saved.balloon;
+        d-balloon-target = saved.balloon-target-mb > 0 ? saved.balloon-target-mb : saved.ram-mb;
+        d-disk = saved.disk-gb;
+        d-gpu = saved.gpu-mode;
+        d-vram = saved.vram-mb;
+        d-display = saved.display-mode;
+        d-uefi = saved.uefi;
+        d-sb = saved.secure-boot;
+        d-tpm = saved.tpm;
+        d-net = saved.net-mode;
+        d-bridge = saved.net-bridge;
+        d-cap = saved.cpu-cap;
+        d-pin = saved.pin-vcpus;
+        d-huge = saved.hugepages;
+        d-multi-io = saved.disk-multi-iothread;
+    }
+    init => { reset(); }
+    // A new VM selected, or the host saved new settings: start from them again.
+    changed saved => { reset(); }
+
+    // ---- limits (disk never below the current image) ----
+    property <int> cpus-max: max(1, limits.cpus-max);
+    property <int> ram-lo: max(256, limits.ram-min);
+    property <int> ram-hi: max(ram-lo, limits.ram-max);
+    property <int> disk-lo: max(limits.disk-min, saved.disk-gb);
+    property <int> disk-hi: max(disk-lo, limits.disk-max);
+    property <int> vram-lo: max(1, limits.vram-min);
+    property <int> vram-hi: max(vram-lo, limits.vram-max);
+    property <float> host-left: Host.ram-mb - d-ram;
+
+    // ---- performance presets: fill the draft ----
+    pure function preset-cpus(p: int) -> int {
+        return limits.preset-cpus.length > p ? limits.preset-cpus[p]
+            : clamp(p == 0 ? 2 : p == 1 ? 4 : Host.cpus - 1, 1, cpus-max);
+    }
+    pure function preset-ram(p: int) -> int {
+        return limits.preset-ram.length > p ? limits.preset-ram[p]
+            : clamp(p == 0 ? 2048 : p == 1 ? 4096 : max(2048, round(Host.ram-mb / 2 / 256) * 256), ram-lo, ram-hi);
+    }
+    // A per-option lock (empty / missing = selectable).
+    pure function opt-lock(l: [string], i: int) -> string {
+        return l.length > i ? l[i] : "";
+    }
+    property <int> profile: round(d-cpus) == preset-cpus(0) && round(d-ram) == preset-ram(0) ? 0
+        : round(d-cpus) == preset-cpus(1) && round(d-ram) == preset-ram(1) ? 1
+        : round(d-cpus) == preset-cpus(2) && round(d-ram) == preset-ram(2) ? 2 : 3;
+    changed profile => { prof.current = profile; }
+    property <bool> res-locked: locks.cpus != "" || locks.ram != "";
+    property <bool> en: Tr.lang == 1;
+    // Bridge name problems (bridge mode, and auto in advanced mode where the name is editable).
+    property <bool> show-bridge: d-net == 3 || (d-net == 0 && advanced);
+    property <string> bridge-problem: show-bridge ? root.bridge-check(d-bridge, en, d-net == 0) : "";
+    property <bool> huge-short: limits.huge-free-mb < round(d-ram);
+
+    // Scroll a device section into view (Dev.reveal: 1 snapshots, 2 shared folders, 3 USB).
+    property <int> reveal: Dev.reveal;
+    pure function scroll-target(y: length) -> length {
+        return -clamp(y, 0px, max(0px, lay.preferred-height - flick.height));
+    }
+    changed reveal => {
+        if (reveal == 1) { flick.content-y = scroll-target(snap-sec.y - 16px); }
+        if (reveal == 2) { flick.content-y = scroll-target(share-sec.y - 16px); }
+        if (reveal == 3) { flick.content-y = scroll-target(usb-sec.y - 16px); }
+    }
+
+    flick := Flickable {
+        content-height: lay.preferred-height;
+        lay := VerticalLayout {
+            padding: Theme.s6; spacing: Theme.s5;
+            // Room for the floating apply bar.
+            padding-bottom: root.dirty ? Theme.s6 + 72px : Theme.s6;
+            HorizontalLayout {
+                spacing: 14px;
+                Btn { icon: Icons.back; ghost: true; accessible-label: Tr.t("Назад", "Back"); clicked => { root.back(); } }
+                OsBadge { glyph: vm.glyph; tint: vm.tint; }
+                VerticalLayout { alignment: center; horizontal-stretch: 1;
+                    Label { text: vm.name; font-size: Theme.f-xl; font-weight: 700; overflow: elide; }
+                    HorizontalLayout { spacing: 6px; StatusDot { state: vm.state; y: 5px; }
+                        Label { text: vm.os; color: Theme.text-dim; font-size: Theme.f-sm; overflow: elide; } }
+                }
+                Segmented { width: narrow ? 170px : 190px; items: [Tr.t("Простой", "Simple"), Tr.t("Расширенный", "Advanced")];
+                    current: advanced ? 1 : 0; changed(i) => { root.advanced = i == 1; } }
+                if running: Btn { icon: Icons.screen; primary: true;
+                      text: narrow ? "" : Tr.t("Открыть экран", "Open screen");
+                      accessible-label: Tr.t("Открыть экран", "Open screen");
+                      clicked => { root.open-screen(); } }
+                // Icon only, so the VM name keeps its room.
+                Btn { icon: Icons.camera;
+                      enabled: !Dev.snap-busy && Dev.snap-create-lock == "";
+                      accessible-label: Tr.t("Создать снимок", "Take snapshot");
+                      clicked => { Dev.snap-open-dialog(); } }
+                if running: Btn { icon: vm.state == 1 ? Icons.pause : Icons.play;
+                      enabled: !Dev.snap-busy;
+                      text: narrow ? "" : vm.state == 1 ? Tr.t("Пауза", "Pause") : Tr.t("Продолжить", "Resume");
+                      accessible-label: vm.state == 1 ? Tr.t("Пауза", "Pause") : Tr.t("Продолжить", "Resume");
+                      clicked => { root.toggle-run(); } }
+                Btn { primary: !running; icon: running ? Icons.stop : Icons.play;
+                      enabled: !Dev.snap-busy;
+                      text: narrow ? "" : running ? Tr.t("Выключить", "Shut down") : Tr.t("Запустить", "Start");
+                      accessible-label: running ? Tr.t("Выключить", "Shut down") : Tr.t("Запустить", "Start");
+                      clicked => { if (running) { root.shutdown(); } else { root.toggle-run(); } } }
+            }
+
+            if running: HorizontalLayout {
+                spacing: Theme.s4;
+                for m[i] in metrics: MetricCard { m: m; tint: [Theme.accent, #22b8a7, #f0864a, #9b6bff][Math.mod(i, 4)]; }
+            }
+
+            Section {
+                title: Tr.t("Общие", "General");
+                icon: Icons.info;
+                SettingRow {
+                    title: Tr.t("Имя", "Name");
+                    LineEdit {
+                        width: 280px;
+                        text <=> root.d-name;
+                        placeholder-text: Tr.t("Имя виртуальной машины", "Virtual machine name");
+                        accessible-label: Tr.t("Имя виртуальной машины", "Virtual machine name");
+                    }
+                }
+                if !name-ok: Hint { warning: true; text: Tr.t("Имя не может быть пустым.", "The name cannot be empty."); }
+                SettingRow {
+                    title: Tr.t("Экран", "Display");
+                    hint: Tr.t("Где показывать экран гостя", "Where the guest screen is shown");
+                    Segmented {
+                        width: 320px;
+                        enabled: locks.display == "";
+                        items: [Tr.t("В окне программы", "In the app window"), Tr.t("Отдельное окно", "Separate window")];
+                        current <=> root.d-display;
+                        // Unavailable options snap back (the saved mode always stays selectable).
+                        changed(i) => { if (i != root.saved.display-mode && root.opt-lock(locks.display-modes, i) != "") { root.d-display = root.saved.display-mode; } }
+                    }
+                }
+                if (locks.display != "" ? locks.display : locks.display-modes-hint) != "": Hint { text: locks.display != "" ? locks.display : locks.display-modes-hint; }
+            }
+
+            Section {
+                title: Tr.t("Профиль производительности", "Performance profile");
+                icon: Icons.gear;
+                prof := Segmented {
+                    enabled: !res-locked;
+                    items: [Tr.t("Экономия", "Saver"), Tr.t("Сбалансированный", "Balanced"), Tr.t("Максимум", "Maximum"), Tr.t("Свой", "Custom")];
+                    current: root.profile;
+                    changed(i) => {
+                        if (i < 3) {
+                            if (locks.cpus == "") { root.d-cpus = root.preset-cpus(i); }
+                            if (locks.ram == "") { root.d-ram = root.preset-ram(i); }
+                        }
+                    }
+                }
+                if (locks.cpus != "" ? locks.cpus : locks.ram) != "": Hint { text: locks.cpus != "" ? locks.cpus : locks.ram; }
+            }
+
+            Section {
+                title: Tr.t("Память и процессор", "Memory & CPU");
+                icon: Icons.cpu;
+                SettingRow {
+                    title: Tr.t("Оперативная память", "Memory");
+                    hint: Tr.t("Зелёная зона — рекомендуемо для этой ОС, красная — хосту останется меньше 2 ГБ",
+                               "Green — recommended for this OS, red — host keeps less than 2 GB");
+                    ValueLabel { text: round(d-ram) + Tr.t(" МБ", " MB"); }
+                }
+                ZoneSlider {
+                    enabled: locks.ram == "";
+                    accessible-label: Tr.t("Оперативная память", "Memory");
+                    minimum: ram-lo; maximum: ram-hi; step: 256;
+                    value <=> root.d-ram;
+                    rec-lo: limits.ram-rec-lo; rec-hi: limits.ram-rec-hi;
+                    danger-from: limits.ram-danger > 0 ? limits.ram-danger : Host.ram-mb - 2048;
+                    changed => { if (root.d-balloon-target > root.d-ram) { root.d-balloon-target = root.d-ram; } }
+                }
+                if locks.ram != "": Hint { text: locks.ram; }
+                if locks.ram == "" && host-left < 2048: Hint { warning: true; text: Tr.t("Хосту останется мало памяти — возможны подвисания.", "Host will be low on memory — expect stutters."); }
+                SettingRow {
+                    title: Tr.t("Динамическое выделение", "Dynamic memory");
+                    hint: Tr.t("virtio-balloon возвращает неиспользуемую память хосту", "virtio-balloon returns unused memory to the host");
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        enabled: locks.balloon == "";
+                        accessible-label: Tr.t("Динамическое выделение", "Dynamic memory");
+                        checked <=> root.d-balloon;
+                    }
+                }
+                if locks.balloon != "": Hint { text: locks.balloon; }
+                if running && d-balloon: SettingRow {
+                    title: Tr.t("Память гостя сейчас", "Guest memory now");
+                    hint: Tr.t("Balloon: меняется на ходу, не больше объёма ОЗУ ВМ", "Balloon: changes live, up to the VM's memory size");
+                    ValueLabel { text: round(d-balloon-target) + Tr.t(" МБ", " MB"); }
+                }
+                if running && d-balloon: ZoneSlider {
+                    enabled: locks.balloon-target == "";
+                    accessible-label: Tr.t("Память гостя сейчас", "Guest memory now");
+                    minimum: min(limits.balloon-min > 0 ? limits.balloon-min : ram-lo, saved.ram-mb); maximum: saved.ram-mb; step: 128;
+                    value <=> root.d-balloon-target;
+                    rec-lo: saved.ram-mb * 0.5; rec-hi: saved.ram-mb;
+                    danger-from: saved.ram-mb + 1;
+                }
+                if running && d-balloon && locks.balloon-target != "": Hint { text: locks.balloon-target; }
+                if advanced: SettingRow {
+                    title: "Hugepages";
+                    hint: Tr.t("ОЗУ ВМ в заранее зарезервированных больших страницах: меньше промахов TLB, память выделяется сразу при запуске. Пул резервируется заранее (sudo sysctl vm.nr_hugepages=N); balloon тогда возвращает память только в этот пул.",
+                               "Guest RAM in pre-reserved huge pages: fewer TLB misses, memory is allocated up front at start. The pool must be reserved first (sudo sysctl vm.nr_hugepages=N); the balloon then returns memory to that pool only.");
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        enabled: locks.hugepages == "";
+                        accessible-label: "Hugepages";
+                        checked <=> root.d-huge;
+                    }
+                }
+                if advanced: Hint {
+                    info: !(d-huge && huge-short);
+                    warning: d-huge && huge-short;
+                    text: (limits.huge-page-kb > 0 && limits.huge-free-mb == 0
+                        ? Tr.t("Свободных hugepages нет (пул не зарезервирован), нужно ", "No free hugepages (no pool reserved), needed: ") + round(d-ram) + Tr.t(" МБ.", " MB.")
+                        : limits.huge-page-kb > 0
+                        ? Tr.t("Свободно ", "Free: ") + limits.huge-free-mb + Tr.t(" МБ (страницы по ", " MB (")
+                          + (limits.huge-page-kb >= 1048576 ? round(limits.huge-page-kb / 1048576) + Tr.t(" ГБ", " GB") : round(limits.huge-page-kb / 1024) + Tr.t(" МБ", " MB"))
+                          + Tr.t("), нужно ", " pages), needed: ") + round(d-ram) + Tr.t(" МБ", " MB")
+                        : Tr.t("В системе не зарезервировано ни одной hugepage.", "No hugepages are reserved on this host."))
+                        + (d-huge && huge-short ? Tr.t(" При запуске будут использованы обычные страницы (THP).", " The VM will start with regular pages (THP).") : "");
+                }
+                if advanced && locks.hugepages != "": Hint { text: locks.hugepages; }
+                Rectangle { height: 1px; background: Theme.border; }
+                SettingRow {
+                    title: Tr.t("Ядра процессора", "CPU cores");
+                    hint: Tr.t("Топология подбирается как у хоста: сокеты × ядра × потоки", "Topology mirrors the host: sockets × cores × threads");
+                    ValueLabel { text: round(d-cpus) + " / " + Host.cpus; }
+                }
+                ZoneSlider {
+                    enabled: locks.cpus == "";
+                    accessible-label: Tr.t("Ядра процессора", "CPU cores");
+                    minimum: 1; maximum: cpus-max; step: 1;
+                    value <=> root.d-cpus;
+                    rec-lo: limits.cpus-rec-lo > 0 ? limits.cpus-rec-lo : 2;
+                    rec-hi: limits.cpus-rec-hi > 0 ? limits.cpus-rec-hi : max(2, Host.cpus / 2);
+                    danger-from: Host.cpus - 0.5;
+                }
+                if locks.cpus != "": Hint { text: locks.cpus; }
+                if advanced: SettingRow {
+                    title: Tr.t("Лимит загрузки CPU", "CPU usage cap");
+                    hint: Tr.t("Доля времени всех vCPU (cgroups), меняется на ходу", "Share of all vCPUs' time (cgroups), changes live");
+                    ValueLabel { text: round(d-cap) >= 100 ? Tr.t("без лимита", "no cap") : round(d-cap) + "%"; }
+                }
+                if advanced: ZoneSlider {
+                    enabled: locks.cpu-cap == "";
+                    accessible-label: Tr.t("Лимит загрузки CPU", "CPU usage cap");
+                    minimum: limits.cpu-cap-min > 0 ? limits.cpu-cap-min : 10; maximum: 100;
+                    step: limits.cpu-cap-step > 0 ? limits.cpu-cap-step : 5;
+                    value <=> root.d-cap; rec-lo: 50; rec-hi: 100; danger-from: 101;
+                }
+                if advanced && locks.cpu-cap != "": Hint { text: locks.cpu-cap; }
+                if advanced: SettingRow {
+                    title: Tr.t("Закрепить vCPU за ядрами", "Pin vCPUs to host cores");
+                    hint: Tr.t("Обычно не нужно: планировщик и так держит vCPU на P-ядрах. По одному vCPU на физическое P-ядро (не на соседние потоки и не на E-ядра); меняется на ходу",
+                               "Usually not needed: the scheduler already keeps vCPUs on P-cores. One vCPU per physical P-core (never SMT siblings or E-cores); changes live");
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        enabled: locks.pin == "";
+                        accessible-label: Tr.t("Закрепить vCPU за ядрами", "Pin vCPUs to host cores");
+                        checked <=> root.d-pin;
+                    }
+                }
+                if advanced && locks.pin != "": Hint { text: locks.pin; }
+                if running && runtime.cpu != "": Hint { info: true; text: Tr.t("Сейчас: ", "Now: ") + runtime.cpu; }
+                if advanced: Hint { info: true; text: Tr.t("Модель CPU: host-passthrough · хост: ", "CPU model: host-passthrough · host: ") + limits.topology; }
+            }
+
+            Section {
+                title: Tr.t("Сеть", "Network");
+                icon: Icons.net;
+                SettingRow {
+                    title: Tr.t("Режим сети", "Network mode");
+                    hint: d-net == 0 ? Tr.t("Лучший доступный: мост → passt → NAT", "Best available: bridge → passt → NAT")
+                        : d-net == 1 ? Tr.t("Встроенный NAT QEMU: работает всегда, самый медленный", "QEMU's built-in NAT: always works, slowest")
+                        : d-net == 2 ? Tr.t("Без прав root, быстрее slirp; гость за NAT хоста", "No root needed, faster than slirp; guest behind the host's NAT")
+                        : Tr.t("Гость в сети моста хоста (tap + vhost-net, qemu-bridge-helper)", "Guest on the host bridge's network (tap + vhost-net, qemu-bridge-helper)");
+                    Segmented {
+                        width: 340px;
+                        enabled: locks.net == "";
+                        items: [Tr.t("Авто", "Auto"), "NAT (slirp)", "passt", Tr.t("Мост", "Bridge")];
+                        locked: locks.net-modes;
+                        current <=> root.d-net;
+                        changed(i) => { if (i != root.saved.net-mode && root.opt-lock(locks.net-modes, i) != "") { root.d-net = root.saved.net-mode; } }
+                    }
+                }
+                if show-bridge: SettingRow {
+                    title: d-net == 0 ? Tr.t("Мост (если доступен)", "Bridge (if available)") : Tr.t("Мост", "Bridge");
+                    hint: limits.net-bridges.length > 0 ? Tr.t("Выберите мост хоста или введите имя", "Pick a host bridge or type a name")
+                                                        : Tr.t("Мостов на хосте сейчас нет — введите имя", "No bridges on the host right now — type a name");
+                    HorizontalLayout {
+                        spacing: 6px; alignment: end;
+                        for b in limits.net-bridges: Btn {
+                            text: b; ghost: b != root.d-bridge; enabled: locks.net == "";
+                            clicked => { root.d-bridge = b; }
+                        }
+                        LineEdit {
+                            width: 160px;
+                            enabled: locks.net == "";
+                            text <=> root.d-bridge;
+                            placeholder-text: "virbr0";
+                            accessible-label: Tr.t("Имя моста", "Bridge name");
+                        }
+                    }
+                }
+                if bridge-problem != "": Hint {
+                    warning: d-net == 3;
+                    info: d-net != 3;
+                    text: bridge-problem;
+                }
+                if locks.net != "": Hint { text: locks.net; }
+                if locks.net == "" && locks.net-modes-hint != "": Hint { text: locks.net-modes-hint; }
+                if running && runtime.net != "": Hint { info: true; text: Tr.t("Сейчас используется: ", "In use now: ") + runtime.net; }
+            }
+
+            Section {
+                title: Tr.t("Видео", "Graphics");
+                icon: Icons.gpu;
+                Segmented {
+                    enabled: locks.gpu == "";
+                    items: [Tr.t("Без ускорения", "No acceleration"), Tr.t("Виртуальное 3D", "Virtual 3D"), Tr.t("Проброс GPU", "GPU passthrough")];
+                    current <=> root.d-gpu;
+                    changed(i) => { if (i != root.saved.gpu-mode && root.opt-lock(locks.gpu-modes, i) != "") { root.d-gpu = root.saved.gpu-mode; } }
+                }
+                if (locks.gpu != "" ? locks.gpu : locks.gpu-modes-hint) != "": Hint { text: locks.gpu != "" ? locks.gpu : locks.gpu-modes-hint; }
+                if d-gpu == 1: Hint { info: true; text: Tr.t("virtio-gpu + virgl. Для Windows-гостей 3D ограничено.", "virtio-gpu + virgl. Limited 3D for Windows guests."); }
+                if d-gpu == 2: Hint { warning: true; text: Tr.t("Нужна вторая видеокарта и IOMMU (VFIO).", "Requires a second GPU and IOMMU (VFIO)."); }
+                if d-gpu != 2: SettingRow {
+                    title: Tr.t("Видеопамять", "Video memory");
+                    hint: Tr.t("Для virtio-gpu задаётся объём hostmem", "Sets hostmem for virtio-gpu");
+                    ValueLabel { text: round(d-vram) + Tr.t(" МБ", " MB"); }
+                }
+                if d-gpu != 2: ZoneSlider {
+                    enabled: locks.vram == "";
+                    accessible-label: Tr.t("Видеопамять", "Video memory");
+                    minimum: vram-lo; maximum: vram-hi; step: 16; value <=> root.d-vram;
+                    rec-lo: 64; rec-hi: 256; danger-from: vram-hi + 1;
+                }
+                if d-gpu != 2 && locks.vram != "": Hint { text: locks.vram; }
+            }
+
+            Section {
+                title: Tr.t("Диск", "Storage");
+                icon: Icons.disk;
+                SettingRow {
+                    title: Tr.t("Размер диска", "Disk size");
+                    hint: Tr.t("Только увеличение. Динамический qcow2, virtio-blk + iothread, io_uring", "Grow only. Dynamic qcow2, virtio-blk + iothread, io_uring");
+                    ValueLabel { text: round(d-disk) + Tr.t(" ГБ", " GB"); }
+                }
+                ZoneSlider {
+                    enabled: locks.disk == "";
+                    accessible-label: Tr.t("Размер диска", "Disk size");
+                    minimum: disk-lo; maximum: disk-hi; step: 8; value <=> root.d-disk;
+                    rec-lo: disk-lo; rec-hi: max(disk-lo, 256); danger-from: disk-hi * 0.9;
+                }
+                if locks.disk != "": Hint { text: locks.disk; }
+                if limits.disk-cow: Hint {
+                    warning: true;
+                    text: Tr.t("Образ диска лежит на btrfs с копированием при записи (CoW): случайная запись фрагментирует его, и диск со временем работает заметно медленнее (до 6 раз на запись). Новые ВМ создаются с атрибутом NOCOW. Исправить этот диск: «Оптимизировать диск» при выключенной ВМ (или вручную скопировать образ через cp --reflink=never в папку с chattr +C). NOCOW отключает для образа контрольные суммы и сжатие btrfs.",
+                               "The disk image is on btrfs with copy-on-write: random writes fragment it and the disk gets much slower over time (up to 6× for writes). New VMs are created with the NOCOW attribute. To fix this disk use \"Optimize disk\" while the VM is off (or copy the image by hand with cp --reflink=never into a chattr +C folder). NOCOW turns off btrfs checksums and compression for the image.");
+                }
+                if limits.disk-cow: HorizontalLayout {
+                    alignment: end;
+                    Btn {
+                        text: Tr.t("Оптимизировать диск", "Optimize disk");
+                        enabled: !root.running && !root.busy;
+                        clicked => { root.optimize-disk(); }
+                    }
+                }
+                if limits.disk-cow && running: Hint { text: Tr.t("Выключите ВМ, чтобы оптимизировать диск.", "Power off the VM to optimize the disk."); }
+                if advanced: SettingRow {
+                    title: Tr.t("Несколько потоков ввода-вывода (для дисковых нагрузок)", "Multiple I/O threads (for disk-heavy loads)");
+                    hint: Tr.t("Очереди virtio-blk на min(vCPU, 4) потоках iothread. Помогает только при глубокой очереди (≥ 8 запросов: базы данных, сборка); при обычной работе разницы нет",
+                               "virtio-blk queues over min(vCPUs, 4) iothreads. Only helps at deep queues (≥ 8 requests: databases, builds); no difference for everyday use");
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        enabled: locks.disk-iothreads == "";
+                        accessible-label: Tr.t("Несколько потоков ввода-вывода", "Multiple I/O threads");
+                        checked <=> root.d-multi-io;
+                    }
+                }
+                if advanced && locks.disk-iothreads != "": Hint { text: locks.disk-iothreads; }
+            }
+
+            snap-sec := Section {
+                title: Tr.t("Снимки", "Snapshots");
+                icon: Icons.camera;
+                SnapshotsBody { running: root.running; compact: root.tight; }
+            }
+
+            share-sec := Section {
+                title: Tr.t("Общие папки", "Shared folders");
+                icon: Icons.folder;
+                SharesBody { running: root.running; compact: root.tight; }
+            }
+
+            usb-sec := Section {
+                title: "USB";
+                icon: Icons.usb;
+                UsbBody { running: root.running; compact: root.tight; }
+            }
+
+            Section {
+                title: Tr.t("Прошивка", "Firmware");
+                icon: Icons.lock;
+                SettingRow {
+                    title: "UEFI";
+                    hint: Tr.t("Современная загрузка (OVMF). Нужна для Windows 11", "Modern boot (OVMF). Required for Windows 11");
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        enabled: locks.uefi == "";
+                        accessible-label: "UEFI";
+                        checked <=> root.d-uefi;
+                        toggled(on) => { if (!on) { root.d-sb = false; root.d-tpm = false; } }
+                    }
+                }
+                SettingRow {
+                    title: "Secure Boot";
+                    hint: Tr.t("Проверка подписи загрузчика", "Boot loader signature check");
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        enabled: locks.secure-boot == "" && root.d-uefi;
+                        accessible-label: "Secure Boot";
+                        checked <=> root.d-sb;
+                    }
+                }
+                SettingRow {
+                    title: "TPM 2.0";
+                    hint: Tr.t("Программный модуль (swtpm)", "Software module (swtpm)");
+                    Toggle {
+                        y: (parent.height - self.height) / 2;
+                        enabled: locks.tpm == "" && root.d-uefi;
+                        accessible-label: "TPM 2.0";
+                        checked <=> root.d-tpm;
+                    }
+                }
+                if locks.uefi != "": Hint { text: locks.uefi; }
+                if locks.secure-boot != "" && locks.secure-boot != locks.uefi: Hint { text: locks.secure-boot; }
+                if locks.tpm != "" && locks.tpm != locks.uefi && locks.tpm != locks.secure-boot: Hint { text: locks.tpm; }
+                if locks.uefi == "" && !d-uefi: Hint { info: true; text: Tr.t("Secure Boot и TPM требуют UEFI.", "Secure Boot and TPM require UEFI."); }
+            }
+
+            if advanced: Section {
+                title: Tr.t("Проброс PCI (VFIO)", "PCI passthrough (VFIO)");
+                icon: Icons.chip;
+                PciBody { compact: root.tight; }
+            }
+        }
+    }
+
+    // Floating apply bar: visible while the draft differs from the saved settings.
+    if dirty: Rectangle {
+        x: Theme.s6; width: parent.width - 2 * Theme.s6;
+        height: bar.preferred-height;
+        y: parent.height - self.height - Theme.s5;
+        border-radius: Theme.r-card; background: Theme.card;
+        border-width: 1px; border-color: Theme.accent.with-alpha(0.5);
+        drop-shadow-blur: Theme.low-power ? 0px : 24px; drop-shadow-color: Theme.shadow;
+        bar := HorizontalLayout {
+            padding: 14px; spacing: 12px;
+            Icon { svg: Icons.info; tint: Theme.accent; y: (parent.height - self.height) / 2; }
+            VerticalLayout { alignment: center; horizontal-stretch: 1; spacing: 2px;
+                Label { text: Tr.t("Есть несохранённые изменения", "You have unsaved changes"); font-weight: 600; font-size: Theme.f-sm; }
+                if running: Label { text: Tr.t("Часть изменений может вступить в силу только после перезапуска ВМ.",
+                                                "Some changes may only take effect after the VM restarts.");
+                                    font-size: Theme.f-xs; color: Theme.text-dim; wrap: word-wrap; }
+            }
+            Btn { text: Tr.t("Отменить", "Discard"); ghost: true; enabled: !root.busy; clicked => { root.reset(); } }
+            Btn { text: Tr.t("Применить", "Apply"); primary: true; icon: Icons.check;
+                  enabled: !root.busy && root.name-ok;
+                  clicked => { root.apply(root.draft); } }
+        }
+    }
+}
+
+component CatalogCard inherits Card {
+    in property <CatalogItem> item;
+    callback act;
+    callback cancel;
+    height: 170px;
+    VerticalLayout {
+        padding: 16px; spacing: 10px;
+        HorizontalLayout { spacing: 12px;
+            OsBadge { glyph: item.glyph; tint: item.tint; }
+            VerticalLayout { alignment: center;
+                Label { text: item.name + " " + (item.version == "" ? Tr.t("последняя", "latest") : item.version); font-weight: 650; overflow: elide; }
+                Label { text: item.vendor + " · " + Tr.t(item.size-ru, item.size-en); font-size: Theme.f-xs; color: Theme.text-dim; overflow: elide; }
+            }
+        }
+        Rectangle {
+            height: 6px; border-radius: 3px;
+            background: item.progress >= 0 && item.state != 5 ? Theme.elevated : transparent;
+            if item.progress >= 0 && item.state != 5: Rectangle {
+                x: 0; width: parent.width * item.progress; border-radius: 3px;
+                background: item.state == 3 ? Theme.warn : Theme.accent;
+            }
+        }
+        Label {
+            vertical-stretch: 1;
+            font-size: Theme.f-xs;
+            color: item.state == 6 ? Theme.danger : Theme.text-dim;
+            wrap: word-wrap; overflow: elide;
+            text: Tr.t(item.info-ru, item.info-en);
+        }
+        HorizontalLayout { spacing: 8px; alignment: end;
+            if item.can-cancel: Btn {
+                width: 36px; ghost: true; icon: Icons.close;
+                clicked => { root.cancel(); }
+            }
+            Btn {
+                width: 140px;
+                enabled: item.state != 1 && item.state != 4;
+                primary: item.state == 0 || item.state == 5 || item.state == 6;
+                ghost: item.state == 7;
+                icon: item.state == 5 ? Icons.plus : item.state == 2 ? Icons.pause : item.state == 3 ? Icons.play
+                    : item.state == 7 ? Icons.info : item.state == 6 ? Icons.back : Icons.download;
+                text: item.state == 1 ? Tr.t("Подождите…", "Please wait…")
+                    : item.state == 2 ? Tr.t("Пауза", "Pause")
+                    : item.state == 3 ? Tr.t("Продолжить", "Resume")
+                    : item.state == 4 ? Tr.t("Проверка…", "Verifying…")
+                    : item.state == 5 ? Tr.t("Создать ВМ", "Create VM")
+                    : item.state == 6 ? Tr.t("Повторить", "Retry")
+                    : item.state == 7 ? Tr.t("Открыть сайт", "Open site")
+                    : Tr.t("Скачать", "Download");
+                clicked => { root.act(); }
+            }
+        }
+    }
+}
+
+component CatalogPage inherits Rectangle {
+    in property <[CatalogItem]> items;
+    in property <int> columns;
+    callback act(int);
+    callback cancel(int);
+    Flickable {
+        content-height: lay.preferred-height;
+        lay := VerticalLayout {
+            padding: Theme.s6; spacing: Theme.s5;
+            PageHeader { title: Tr.t("Каталог ОС", "OS catalog");
+                subtitle: Tr.t("Только официальные сайты · докачка · проверка контрольных сумм", "Official sites only · resumable · checksum verified"); }
+            for row in ceil(items.length / columns): HorizontalLayout {
+                spacing: Theme.s4;
+                for c in columns: Rectangle {
+                    property <int> idx: row * columns + c;
+                    height: 170px;
+                    if idx < items.length: CatalogCard { width: parent.width; item: items[idx]; act => { root.act(idx); } cancel => { root.cancel(idx); } }
+                }
+            }
+        }
+    }
+}
+
+component SettingsPage inherits Rectangle {
+    Flickable {
+        content-height: lay.preferred-height;
+        lay := VerticalLayout {
+            padding: Theme.s6; spacing: Theme.s5;
+            PageHeader { title: Tr.t("Настройки", "Settings"); }
+            Section {
+                title: Tr.t("Оформление", "Appearance");
+                icon: Icons.screen;
+                SettingRow { title: Tr.t("Тема", "Theme");
+                    Segmented { width: 220px; items: [Tr.t("Светлая", "Light"), Tr.t("Тёмная", "Dark")];
+                        current: Theme.dark ? 1 : 0; changed(i) => { Theme.dark = i == 1; } } }
+                SettingRow { title: Tr.t("Акцентный цвет", "Accent color");
+                    HorizontalLayout { spacing: 10px; alignment: end;
+                        for c[i] in Theme.accents: Rectangle {
+                            width: 26px; height: 26px; border-radius: 13px; background: c;
+                            border-width: i == Theme.accent-index ? 3px : 0px; border-color: Theme.text;
+                            TouchArea { mouse-cursor: pointer; clicked => { Theme.accent-index = i; } }
+                        } } }
+                SettingRow { title: Tr.t("Язык", "Language");
+                    Segmented { width: 220px; items: ["Русский", "English"]; current <=> Tr.lang; changed(i) => { WizTr.lang = i; } } }
+            }
+            Section {
+                title: Tr.t("Производительность", "Performance");
+                icon: Icons.cpu;
+                SettingRow {
+                    title: Tr.t("Режим энергосбережения", "Power saving mode");
+                    hint: Tr.t("Отключает анимации, тени и фоновое свечение, реже обновляет графики и состояние ВМ, снижает частоту кадров экрана ВМ",
+                               "Disables animations, shadows and background glow, refreshes charts and VM state less often, lowers the VM screen frame rate");
+                    Toggle { checked <=> Theme.low-power; y: 6px; }
+                }
+                SettingRow {
+                    title: Tr.t("Отрисовка", "Renderer");
+                    hint: Tr.t("Авто: GPU (OpenGL), при сбое — программная", "Auto: GPU (OpenGL), software if it fails");
+                    Segmented { width: 300px; items: [Tr.t("Авто", "Auto"), "GPU", Tr.t("Программный", "Software")];
+                        current <=> AppPrefs.renderer; changed(i) => { AppPrefs.changed(); } }
+                }
+                VerticalLayout { spacing: 6px;
+                    Hint { info: true;
+                        text: Tr.t("Сейчас: ", "Active: ") + (
+                            AppPrefs.active == 0 ? "GPU (FemtoVG, OpenGL)" :
+                            AppPrefs.active == 2 ? "SLINT_BACKEND=" + AppPrefs.detail + Tr.t(" (переменная окружения)", " (environment variable)") :
+                            Tr.t("программный", "software") + (
+                                AppPrefs.why == 2 ? Tr.t(" — режим энергосбережения", " — power saving mode") :
+                                AppPrefs.why == 3 ? Tr.t(" — GPU недоступен", " — GPU unavailable") : ""));
+                    }
+                    if AppPrefs.active == 1 && AppPrefs.why == 3: Hint { warning: true;
+                        text: Tr.t("Причина: ", "Reason: ") + AppPrefs.detail; }
+                    if Theme.low-power && AppPrefs.renderer == 0 && AppPrefs.active == 0: Hint { info: true;
+                        text: Tr.t("В режиме энергосбережения «Авто» после перезапуска использует программную отрисовку",
+                                   "In power saving mode “Auto” uses the software renderer after a restart"); }
+                    if AppPrefs.renderer != AppPrefs.renderer-at-start: Hint { warning: true;
+                        text: Tr.t("Изменение отрисовки применится после перезапуска", "The renderer change applies after a restart"); }
+                    if AppPrefs.active == 2: Hint { info: true;
+                        text: Tr.t("SLINT_BACKEND задан — выбор здесь не действует, пока переменная установлена",
+                                   "SLINT_BACKEND is set — the choice here has no effect while it is set"); }
+                }
+            }
+            Section {
+                title: Tr.t("Горячие клавиши", "Shortcuts");
+                icon: Icons.info;
+                for k in [["Ctrl+N", Tr.t("Новая ВМ", "New VM")], ["Ctrl+1 / 2 / 3", Tr.t("Разделы", "Sections")],
+                          ["Ctrl+T", Tr.t("Сменить тему", "Toggle theme")], ["Esc", Tr.t("Назад", "Back")]]: HorizontalLayout {
+                    Label { text: k[1]; color: Theme.text-dim; }
+                    Rectangle { width: 140px; height: 26px; border-radius: 6px; background: Theme.elevated;
+                        Label { text: k[0]; font-size: Theme.f-xs; font-family: "monospace"; } }
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+
+    title: "VMForge";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 720px;
+    min-height: 520px;
+    background: Theme.bg;
+    default-font-size: Theme.f-md;
+
+    in property <[VmData]> vms;
+    in property <[CatalogItem]> catalog;
+    in property <[Metric]> metrics;
+    in-out property <int> page: 0;           // 0 machines, 1 catalog, 2 settings, 3 detail, 4 VM screen
+    in-out property <int> selected: 0;
+    callback toggle-run(int);
+    callback shutdown(int);
+    callback catalog-act(int);
+    callback catalog-cancel(int);   // stop + delete the partial download
+    callback new-vm;
+    in-out property <string> toast;
+    in-out property <bool> toast-info;      // neutral styling (notes, results) instead of an error
+    in-out property <bool> wizard-open;
+    callback wiz-pick-iso();
+    callback wiz-iso-typed(string);
+    callback wiz-create(bool);
+    in property <bool> wiz-busy;
+    in property <string> wiz-error;
+    in property <int> wiz-rec-cpus: 2;
+    in property <int> wiz-rec-ram: 4096;
+    in-out property <string> wiz-iso <=> wiz.iso-path;
+    in-out property <string> wiz-os <=> wiz.os-name;
+    in-out property <int> wiz-family <=> wiz.os-family;
+    in-out property <string> wiz-name <=> wiz.vm-name;
+    in-out property <float> wiz-cpus <=> wiz.cpus;
+    in-out property <float> wiz-ram <=> wiz.ram-mb;
+    in-out property <float> wiz-disk <=> wiz.disk-gb;
+    in-out property <bool> wiz-uefi <=> wiz.uefi;
+    in-out property <bool> wiz-sb <=> wiz.secure-boot;
+    in-out property <bool> wiz-tpm <=> wiz.tpm;
+    in-out property <bool> wiz-virtio <=> wiz.virtio-win;
+    in-out property <int> wiz-step <=> wiz.step;
+    // Fired when the host should refresh `settings` / `locks` / `limits` (selection or language changed).
+    callback refresh-settings();
+    property <int> lang-watch: Tr.lang;
+    changed lang-watch => { WizTr.lang = Tr.lang; root.refresh-settings(); }
+    changed selected => { root.refresh-settings(); }
+    // Entering the detail page re-reads its device sections (snapshots, USB, ...).
+    changed page => { if (root.page == 3) { root.refresh-settings(); } }
+
+    // ---- VM settings editor (detail page) ----
+    // Fallbacks derived from the VM row until the host provides real values.
+    property <VmData> sel-vm: has-selection ? vms[selected] : { };
+    // Saved settings of the selected VM.
+    in property <VmSettings> settings: {
+        name: sel-vm.name, cpus: sel-vm.cpus, ram-mb: sel-vm.ram-mb,
+        balloon: true, balloon-target-mb: sel-vm.ram-mb, disk-gb: sel-vm.disk-gb,
+        gpu-mode: 1, vram-mb: 128, display-mode: 0, uefi: true, secure-boot: false, tpm: false,
+        net-mode: 0, net-bridge: "virbr0", cpu-cap: 100, pin-vcpus: false, hugepages: false, disk-multi-iothread: false,
+    };
+    // Why each control of the selected VM is locked (empty = editable).
+    in property <VmLocks> locks;
+    in property <VmRuntime> runtime;
+    pure callback net-bridge-check(string, bool, bool) -> string;
+    in-out property <bool> detail-advanced;    // detail page: simple / advanced mode
+    in property <VmLimits> limits: {
+        cpus-max: Host.cpus, ram-min: 512, ram-max: Host.ram-mb,
+        ram-rec-lo: 4096, ram-rec-hi: min(Host.ram-mb / 2, 12288),
+        disk-min: sel-vm.disk-gb, disk-max: 1024, vram-min: 16, vram-max: 512,
+    };
+    in property <bool> apply-busy: false;      // disables Apply/Discard while the host works
+    callback apply-settings(int, VmSettings);  // vm index, full draft
+    callback optimize-disk(int);               // vm index: rewrite a CoW disk image as NOCOW (VM off)
+    callback open-screen(int);                 // vm index; the UI also switches to page 4
+    callback close-screen(int);                // vm index; leaving page 4
+
+    // ---- in-app VM screen (page 4), fed by the host's VNC client ----
+    in property <image> screen-frame;
+    in property <int> screen-fb-width;
+    in property <int> screen-fb-height;
+    in property <bool> screen-connected;
+    in property <string> screen-status;
+    in property <image> screen-cursor;
+    in property <int> screen-cursor-w;
+    in property <int> screen-cursor-h;
+    in property <int> screen-cursor-hot-x;
+    in property <int> screen-cursor-hot-y;
+    in-out property <bool> screen-fullscreen;
+    in-out property <int> screen-scale: 0;
+    callback screen-key(string, bool);
+    callback screen-grab(bool);
+    callback screen-pointer(int, int, int);
+    callback screen-ctrl-alt-del();
+    callback screen-toggle-fullscreen();
+
+    // Detail page is only meaningful for an existing VM (the list may be empty or shrink).
+    property <bool> has-selection: root.selected >= 0 && root.selected < root.vms.length;
+    property <bool> compact: self.width < 940px;
+    property <length> content-w: self.width - (compact ? 68px : 232px) - 64px;
+    property <int> columns: max(1, floor((content-w + 16px) / 286px));
+
+    function show-screen(i: int) {
+        root.selected = i;
+        root.page = 4;
+        root.open-screen(i);
+    }
+    // Switch page; leaving the screen page always closes its session.
+    function go(p: int) {
+        if (root.page == 4 && p != 4) { root.close-screen(root.selected); fs.focus(); }
+        root.page = p;
+    }
+    function leave-screen() {
+        root.page = 3;
+        root.close-screen(root.selected);
+        // The screen held keyboard focus; hand it back to the window so shortcuts (Esc) work
+        // and the detail page does not scroll to whatever control would inherit it.
+        fs.focus();
+    }
+
+    // Persist look & language changes (also from shortcuts such as Ctrl+T).
+    property <bool> pref-dark: Theme.dark;
+    property <int> pref-accent: Theme.accent-index;
+    property <bool> pref-low-power: Theme.low-power;
+    property <int> pref-lang: Tr.lang;
+    changed pref-dark => { AppPrefs.changed(); }
+    changed pref-accent => { AppPrefs.changed(); }
+    changed pref-low-power => { AppPrefs.changed(); }
+    changed pref-lang => { AppPrefs.changed(); }
+
+    // soft background glow (stands in for backdrop blur; off in low-power mode)
+    if !Theme.low-power: Rectangle {
+        background: @radial-gradient(circle, Theme.bg-glow 0%, transparent 70%);
+        x: root.width - 700px; y: -300px; width: 1000px; height: 1000px;
+    }
+
+    // The wizard drops keyboard focus when it closes; take it back so shortcuts keep working.
+    changed wizard-open => { if (!root.wizard-open) { fs.focus(); } }
+    // Same for the snapshot name dialog.
+    property <bool> snap-dialog-open: Dev.snap-dialog;
+    changed snap-dialog-open => { if (!root.snap-dialog-open) { fs.focus(); } }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.modifiers.control) {
+                if (e.text == "n") { root.new-vm(); return accept; }
+                if (e.text == "1") { root.go(0); return accept; }
+                if (e.text == "2") { root.go(1); return accept; }
+                if (e.text == "3") { root.go(2); return accept; }
+                if (e.text == "t") { Theme.dark = !Theme.dark; return accept; }
+            }
+            if (e.text == Key.Escape && Dev.confirm-open) { Dev.confirm-open = false; Dev.confirm-cancel(); return accept; }
+            if (e.text == Key.Escape && Dev.snap-dialog) { Dev.snap-dialog = false; return accept; }
+            if (e.text == Key.Escape && root.wizard-open && !root.wiz-busy) { root.wizard-open = false; return accept; }
+            if (e.text == Key.Escape && root.page == 4) { root.leave-screen(); return accept; }
+            if (e.text == Key.Escape && root.page == 3) { root.page = 0; return accept; }
+            reject
+        }
+
+        // Explicit geometry: the page layout must not feed the window's size
+        // constraints, otherwise `compact` (derived from the window width) forms a
+        // binding loop through it. The window's limits are min-width/min-height above.
+        HorizontalLayout {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            // sidebar
+            Rectangle {
+                width: compact ? 68px : 232px;
+                background: Theme.sidebar;
+                border-width: 0px;
+                animate width { duration: Theme.med; easing: ease-out; }
+                Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+                VerticalLayout {
+                    padding: 14px; spacing: 6px;
+                    HorizontalLayout { spacing: 10px; padding-bottom: 18px; padding-top: 6px; padding-left: 2px;
+                        Rectangle { width: 36px; height: 36px; border-radius: 10px;
+                            background: @linear-gradient(135deg, Theme.accent 0%, Theme.accent.darker(0.4) 100%);
+                            Icon { svg: Icons.monitor; tint: #ffffff; } }
+                        if !compact: Label { text: "VMForge"; font-size: Theme.f-lg; font-weight: 800; }
+                    }
+                    NavItem { icon: Icons.monitor; compact: compact; text: Tr.t("Мои машины", "My machines"); active: page == 0 || page >= 3; clicked => { root.go(0); } }
+                    NavItem { icon: Icons.download; compact: compact; text: Tr.t("Каталог ОС", "OS catalog"); active: page == 1; clicked => { root.go(1); } }
+                    NavItem { icon: Icons.gear; compact: compact; text: Tr.t("Настройки", "Settings"); active: page == 2; clicked => { root.go(2); } }
+                    Rectangle {}
+                    if !compact: Card {
+                        height: 64px;
+                        VerticalLayout { padding: 12px; spacing: 4px;
+                            HorizontalLayout { spacing: 6px;
+                                Rectangle { width: 8px; height: 8px; y: 5px; border-radius: 4px; background: Host.accel-ok ? Theme.ok : Theme.warn; }
+                                Label { text: Tr.t("Ускорение: ", "Acceleration: ") + Host.accel; font-size: Theme.f-xs; } }
+                            Label { text: Host.cpus + " CPU · " + round(Host.ram-mb / 1024) + Tr.t(" ГБ ОЗУ", " GB RAM"); font-size: Theme.f-xs; color: Theme.text-dim; }
+                        }
+                    }
+                }
+            }
+            // content
+            Rectangle {
+                if page == 0 || (page >= 3 && !has-selection): MachinesPage {
+                    vms: root.vms; columns: root.columns;
+                    open(i) => { root.selected = i; root.page = 3; }
+                    toggle-run(i) => { root.toggle-run(i); }
+                    open-screen(i) => { root.show-screen(i); }
+                    new-vm => { root.new-vm(); }
+                }
+                if page == 1: CatalogPage { items: root.catalog; columns: root.columns; act(i) => { root.catalog-act(i); } cancel(i) => { root.catalog-cancel(i); } }
+                if page == 2: SettingsPage {}
+                if page == 3 && has-selection: DetailPage {
+                    vm: root.vms[root.selected];
+                    metrics: root.metrics;
+                    saved: root.settings;
+                    locks: root.locks;
+                    limits: root.limits;
+                    busy: root.apply-busy;
+                    runtime: root.runtime;
+                    advanced <=> root.detail-advanced;
+                    bridge-check(b, en, auto) => { root.net-bridge-check(b, en, auto) }
+                    back => { root.page = 0; }
+                    toggle-run => { root.toggle-run(root.selected); }
+                    shutdown => { root.shutdown(root.selected); }
+                    open-screen => { root.show-screen(root.selected); }
+                    apply(s) => { root.apply-settings(root.selected, s); }
+                    optimize-disk => { root.optimize-disk(root.selected); }
+                }
+                if page == 4 && has-selection: VmScreen {
+                    vm-name: root.vms[root.selected].name;
+                    state: root.vms[root.selected].state;
+                    lang: Tr.lang;
+                    frame: root.screen-frame;
+                    fb-width: root.screen-fb-width;
+                    fb-height: root.screen-fb-height;
+                    connected: root.screen-connected;
+                    status: root.screen-status;
+                    cursor: root.screen-cursor;
+                    cursor-w: root.screen-cursor-w;
+                    cursor-h: root.screen-cursor-h;
+                    cursor-hot-x: root.screen-cursor-hot-x;
+                    cursor-hot-y: root.screen-cursor-hot-y;
+                    fullscreen: root.screen-fullscreen;
+                    scale-mode <=> root.screen-scale;
+                    key(t, down) => { root.screen-key(t, down); }
+                    grab-changed(g) => { root.screen-grab(g); }
+                    pointer(x, y, b) => { root.screen-pointer(x, y, b); }
+                    ctrl-alt-del => { root.screen-ctrl-alt-del(); }
+                    toggle-fullscreen => { root.screen-toggle-fullscreen(); }
+                    back => { root.leave-screen(); }
+                    shutdown => { root.shutdown(root.selected); }
+                    pause-resume => { root.toggle-run(root.selected); }
+                }
+            }
+        }
+    }
+
+    wiz := Wizard {
+        visible: root.wizard-open;
+        width: root.width; height: root.height;
+        host-cpus: Host.cpus; host-ram-mb: Host.ram-mb;
+        rec-cpus: root.wiz-rec-cpus; rec-ram-mb: root.wiz-rec-ram;
+        busy: root.wiz-busy; error: root.wiz-error;
+        pick-iso => { root.wiz-pick-iso(); }
+        iso-typed(t) => { root.wiz-iso-typed(t); }
+        cancel => { root.wizard-open = false; }
+        create(st) => { root.wiz-create(st); }
+    }
+    // Stage 5 dialogs (detail page): new snapshot, confirmations.
+    if Dev.snap-dialog && page == 3 && has-selection: SnapDialog {
+        width: root.width; height: root.height;
+        running: root.vms[root.selected].state != 0;
+    }
+    if Dev.confirm-open: ConfirmDialog { width: root.width; height: root.height; }
+    if toast != "": Rectangle {
+        x: (root.width - self.width) / 2; y: root.height - self.height - 24px;
+        width: min(560px, root.width - 32px); height: tl.preferred-height;
+        border-radius: Theme.r-card; background: Theme.card;
+        border-width: 1px; border-color: root.toast-info ? Theme.accent.with-alpha(0.5) : Theme.danger.with-alpha(0.5);
+        drop-shadow-blur: Theme.low-power ? 0px : 24px; drop-shadow-color: Theme.shadow;
+        tl := HorizontalLayout { padding: 14px; spacing: 12px;
+            Icon { svg: root.toast-info ? Icons.info : Icons.warn; tint: root.toast-info ? Theme.accent : Theme.danger; y: (parent.height - self.height) / 2; }
+            Label { text: root.toast; wrap: word-wrap; font-size: Theme.f-sm; horizontal-stretch: 1; }
+            Btn { text: "OK"; ghost: true; clicked => { root.toast = ""; } }
+        }
+    }
+}

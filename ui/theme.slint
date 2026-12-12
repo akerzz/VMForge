@@ -1,0 +1,45 @@
+// VMForge design system: tokens for color, spacing, radius, motion.
+
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <int> accent-index: 0;
+    in-out property <bool> low-power: false;
+
+    out property <[color]> accents: [#6c7cff, #22b8a7, #f0864a, #e05a8a, #9b6bff, #3fa0ff];
+    out property <color> accent: accents[clamp(accent-index, 0, accents.length - 1)];
+    out property <color> accent-soft: accent.with-alpha(0.16);
+
+    out property <color> bg: dark ? #0f1116 : #f3f4f8;
+    out property <color> bg-glow: dark ? accent.with-alpha(0.10) : accent.with-alpha(0.07);
+    out property <color> sidebar: dark ? #151821e6 : #ffffffd9;
+    out property <color> card: dark ? #1a1e28 : #ffffff;
+    out property <color> card-hover: dark ? #202533 : #fafbff;
+    out property <color> elevated: dark ? #232838 : #eef0f6;
+    out property <color> border: dark ? #ffffff12 : #0000000f;
+    out property <color> text: dark ? #eef0f6 : #171a22;
+    out property <color> text-dim: dark ? #9aa1b3 : #5d6475;
+    out property <color> text-faint: dark ? #646b7d : #9aa0ae;
+    out property <color> ok: #34c38f;
+    out property <color> warn: #f5b546;
+    out property <color> danger: #f0565a;
+    out property <color> shadow: dark ? #00000066 : #1b23401a;
+
+    out property <length> s1: 4px;
+    out property <length> s2: 8px;
+    out property <length> s3: 12px;
+    out property <length> s4: 16px;
+    out property <length> s5: 24px;
+    out property <length> s6: 32px;
+
+    out property <length> r-card: 14px;
+    out property <length> r-ctl: 10px;
+
+    out property <duration> fast: low-power ? 0ms : 120ms;
+    out property <duration> med: low-power ? 0ms : 180ms;
+
+    out property <length> f-xs: 11px;
+    out property <length> f-sm: 12.5px;
+    out property <length> f-md: 14px;
+    out property <length> f-lg: 18px;
+    out property <length> f-xl: 26px;
+}

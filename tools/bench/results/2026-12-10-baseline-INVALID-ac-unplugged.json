@@ -1,0 +1,2329 @@
+{
+ "host": {
+  "date": "2026-12-10T18:39:53",
+  "kernel": "7.3.7-200.fc44.x86_64",
+  "os": "Fedora Linux 44 (Workstation Edition)",
+  "cpu": "13th Gen Intel(R) Core(TM) i5-13420H",
+  "p_cores": "0-7",
+  "e_cores": "8-11",
+  "governor": "powersave",
+  "epp": "balance_performance",
+  "power_profile": "",
+  "on_ac": "1",
+  "mem_total": "16011808 kB",
+  "thp_enabled": "always [madvise] never",
+  "thp_shmem_enabled": "always within_size advise [never] deny force",
+  "thp_2M_shmem_enabled": "always [inherit] within_size advise never",
+  "pkg_temp_start_C": 60,
+  "thp_defrag": "always defer defer+madvise [madvise] never",
+  "hugepages_total": "0",
+  "qemu": "QEMU emulator version 10.2.2 (qemu-10.2.2-1.fc44)",
+  "passt": "passt 0^20261002.gcba3570-1.fc44.x86_64",
+  "work_dir": "/home/akerzoom/.cache/vmforge-bench",
+  "work_fs": "btrfs (/dev/nvme0n1p3)",
+  "loadavg_start": "1.51 1.97 1.48 2/1433 41796",
+  "idle_s": 10,
+  "reps_x_secs": "3 x 4s",
+  "loadavg_end": "2.91 4.18 4.04 1/1536 57669",
+  "matrix_wall_min": 26.7
+ },
+ "results": [
+  {
+   "name": "base",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "user",
+    "pin": null,
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-base/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "boot",
+    "mem",
+    "disk",
+    "cpu",
+    "net"
+   ],
+   "boot_s": 12.28,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 12.44,
+   "mem_idle": {
+    "Rss_MiB": 1191.9,
+    "Pss_Anon_MiB": 1083.8,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1044.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1191.9,
+    "RssAnon_MiB": 1083.8,
+    "RssFile_MiB": 104.2,
+    "RssShmem_MiB": 3.9,
+    "threads": 12
+   },
+   "disk_prefill_MBps": 927.1138862677178,
+   "disk": {
+    "seqwrite 1M QD1 MB/s": [
+     1063.9,
+     364.9,
+     369.7
+    ],
+    "seqread 1M QD1 MB/s": [
+     1380.7,
+     938.5,
+     1098.3
+    ],
+    "randread 4k QD1 IOPS": [
+     16173.0,
+     10068.8,
+     10152.8
+    ],
+    "randread 4k QD1 p50 lat us": [
+     56.7,
+     95.7,
+     95.1
+    ],
+    "randread 4k QD1 p99 lat us": [
+     98.1,
+     135.9,
+     134.8
+    ],
+    "randread 4k QD8 IOPS": [
+     90363.8,
+     55375.2,
+     63314.4
+    ],
+    "randwrite 4k QD1 IOPS": [
+     20002.8,
+     23234.3,
+     24059.4
+    ],
+    "randwrite 4k QD1 p50 lat us": [
+     44.7,
+     38.4,
+     37.8
+    ],
+    "randwrite 4k QD1 p99 lat us": [
+     77.2,
+     75.3,
+     65.2
+    ],
+    "randwrite 4k QD8 IOPS": [
+     63212.4,
+     78189.6,
+     81014.9
+    ]
+   },
+   "loadavg": {
+    "disk": "3.85 / 68\u00b0C / 1 qemu",
+    "cpu": "2.85 / 66\u00b0C / 1 qemu",
+    "net": "2.80 / 68\u00b0C / 1 qemu"
+   },
+   "disk_wall_s": 82.5,
+   "cpu": {
+    "openssl sha256 1 thread MB/s": [
+     1824.1,
+     1823.9,
+     1823.7
+    ],
+    "openssl sha256 4 procs MB/s": [
+     7272.9,
+     7275.5,
+     7278.1
+    ],
+    "xz -T4 -3 32MiB-b64 s": [
+     3.25,
+     3.28,
+     3.2
+    ],
+    "memlat 1GiB chase ns": [
+     98.87,
+     103.46,
+     104.23
+    ]
+   },
+   "vcpu_on_E_pct": 0.2,
+   "net_peer": "10.0.2.2:41975",
+   "net": {
+    "guest<-host TCP Mbit/s": [
+     13342.3,
+     13336.1,
+     13883.0
+    ],
+    "guest->host TCP Mbit/s": [
+     2408.4,
+     2433.8,
+     2435.4
+    ],
+    "TCP RR p50 us": [
+     27.9,
+     27.3,
+     27.0
+    ],
+    "TCP RR p99 us": [
+     54.8,
+     57.7,
+     64.9
+    ]
+   },
+   "net_side_rss_MiB": {},
+   "mem_end": {
+    "Rss_MiB": 2384.3,
+    "Pss_Anon_MiB": 2276.2,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 2142.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 2384.3,
+    "RssAnon_MiB": 2276.2,
+    "RssFile_MiB": 104.2,
+    "RssShmem_MiB": 3.9,
+    "threads": 11
+   },
+   "boot_s_all": [
+    12.28,
+    12.13,
+    12.62
+   ],
+   "desc": "io_uring, 1 iothread (blk default num-queues=vCPUs), slirp, unpinned, anon RAM"
+  },
+  {
+   "name": "aio-threads",
+   "knobs": {
+    "aio": "threads",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "user",
+    "pin": null,
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=threads,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-aio-threads/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "disk"
+   ],
+   "boot_s": 12.49,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 12.65,
+   "disk_prefill_MBps": 1436.7571708989378,
+   "disk": {
+    "seqwrite 1M QD1 MB/s": [
+     1429.4,
+     244.3,
+     169.5
+    ],
+    "seqread 1M QD1 MB/s": [
+     1549.1,
+     596.6,
+     473.9
+    ],
+    "randread 4k QD1 IOPS": [
+     12770.5,
+     6931.8,
+     7386.5
+    ],
+    "randread 4k QD1 p50 lat us": [
+     74.6,
+     138.6,
+     132.2
+    ],
+    "randread 4k QD1 p99 lat us": [
+     137.6,
+     232.1,
+     209.8
+    ],
+    "randread 4k QD8 IOPS": [
+     93296.8,
+     50620.4,
+     52681.2
+    ],
+    "randwrite 4k QD1 IOPS": [
+     11212.4,
+     12193.7,
+     13004.9
+    ],
+    "randwrite 4k QD1 p50 lat us": [
+     49.0,
+     71.8,
+     70.8
+    ],
+    "randwrite 4k QD1 p99 lat us": [
+     766.5,
+     170.0,
+     133.6
+    ],
+    "randwrite 4k QD8 IOPS": [
+     42252.6,
+     18554.2,
+     32798.1
+    ]
+   },
+   "loadavg": {
+    "disk": "7.44 / 62\u00b0C / 1 qemu"
+   },
+   "disk_wall_s": 82.6,
+   "mem_end": {
+    "Rss_MiB": 1247.8,
+    "Pss_Anon_MiB": 1139.6,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1100.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1247.8,
+    "RssAnon_MiB": 1139.6,
+    "RssFile_MiB": 104.3,
+    "RssShmem_MiB": 3.9,
+    "threads": 19
+   },
+   "desc": "disk: aio=threads"
+  },
+  {
+   "name": "aio-native",
+   "knobs": {
+    "aio": "native",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "user",
+    "pin": null,
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=native,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-aio-native/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "disk"
+   ],
+   "boot_s": 20.67,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 20.83,
+   "disk_prefill_MBps": 814.2613754175637,
+   "disk": {
+    "seqwrite 1M QD1 MB/s": [
+     997.1,
+     212.5,
+     215.4
+    ],
+    "seqread 1M QD1 MB/s": [
+     1037.4,
+     478.0,
+     564.7
+    ],
+    "randread 4k QD1 IOPS": [
+     11857.4,
+     8501.6,
+     8191.7
+    ],
+    "randread 4k QD1 p50 lat us": [
+     68.1,
+     112.7,
+     116.0
+    ],
+    "randread 4k QD1 p99 lat us": [
+     182.3,
+     159.3,
+     205.8
+    ],
+    "randread 4k QD8 IOPS": [
+     58046.1,
+     54812.7,
+     47928.5
+    ],
+    "randwrite 4k QD1 IOPS": [
+     12009.9,
+     11447.8,
+     10016.2
+    ],
+    "randwrite 4k QD1 p50 lat us": [
+     73.5,
+     73.0,
+     88.3
+    ],
+    "randwrite 4k QD1 p99 lat us": [
+     153.9,
+     247.5,
+     241.3
+    ],
+    "randwrite 4k QD8 IOPS": [
+     37274.0,
+     41588.7,
+     33898.3
+    ]
+   },
+   "loadavg": {
+    "disk": "4.83 / 60\u00b0C / 1 qemu"
+   },
+   "disk_wall_s": 84.0,
+   "mem_end": {
+    "Rss_MiB": 1228.1,
+    "Pss_Anon_MiB": 1119.7,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1080.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1228.1,
+    "RssAnon_MiB": 1119.7,
+    "RssFile_MiB": 104.4,
+    "RssShmem_MiB": 3.9,
+    "threads": 9
+   },
+   "desc": "disk: aio=native (Linux AIO)"
+  },
+  {
+   "name": "blk-1q",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": 1,
+    "iothreads": 1,
+    "net": "user",
+    "pin": null,
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1,num-queues=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-blk-1q/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "disk"
+   ],
+   "boot_s": 19.9,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 20.22,
+   "disk_prefill_MBps": 1277.8119498137144,
+   "disk": {
+    "seqwrite 1M QD1 MB/s": [
+     1228.7,
+     281.0,
+     158.7
+    ],
+    "seqread 1M QD1 MB/s": [
+     1215.7,
+     588.3,
+     348.6
+    ],
+    "randread 4k QD1 IOPS": [
+     13085.1,
+     4280.0,
+     6749.6
+    ],
+    "randread 4k QD1 p50 lat us": [
+     71.9,
+     137.3,
+     131.4
+    ],
+    "randread 4k QD1 p99 lat us": [
+     102.3,
+     1582.9,
+     425.6
+    ],
+    "randread 4k QD8 IOPS": [
+     72809.6,
+     30657.9,
+     39687.3
+    ],
+    "randwrite 4k QD1 IOPS": [
+     8895.9,
+     5670.2,
+     9026.5
+    ],
+    "randwrite 4k QD1 p50 lat us": [
+     94.9,
+     135.4,
+     95.8
+    ],
+    "randwrite 4k QD1 p99 lat us": [
+     286.4,
+     695.3,
+     414.6
+    ],
+    "randwrite 4k QD8 IOPS": [
+     33077.6,
+     29656.0,
+     34284.4
+    ]
+   },
+   "loadavg": {
+    "disk": "5.68 / 60\u00b0C / 2 qemu"
+   },
+   "disk_wall_s": 82.2,
+   "mem_end": {
+    "Rss_MiB": 1233.5,
+    "Pss_Anon_MiB": 1125.6,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1086.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1233.5,
+    "RssAnon_MiB": 1125.6,
+    "RssFile_MiB": 104.0,
+    "RssShmem_MiB": 3.9,
+    "threads": 12
+   },
+   "desc": "disk: num-queues=1, 1 iothread"
+  },
+  {
+   "name": "blk-mq-4iot",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": 4,
+    "iothreads": 4,
+    "net": "user",
+    "pin": null,
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-object",
+    "iothread,id=io1",
+    "-object",
+    "iothread,id=io2",
+    "-object",
+    "iothread,id=io3",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "{\"driver\":\"virtio-blk-pci\",\"drive\":\"d0\",\"bootindex\":1,\"iothread-vq-mapping\":[{\"iothread\":\"io0\"},{\"iothread\":\"io1\"},{\"iothread\":\"io2\"},{\"iothread\":\"io3\"}],\"num-queues\":4}",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-blk-mq-4iot/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "disk"
+   ],
+   "boot_s": 22.66,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 22.99,
+   "disk_prefill_MBps": 1164.6665028083685,
+   "disk": {
+    "seqwrite 1M QD1 MB/s": [
+     1039.2,
+     268.0,
+     239.4
+    ],
+    "seqread 1M QD1 MB/s": [
+     1084.9,
+     656.2,
+     557.9
+    ],
+    "randread 4k QD1 IOPS": [
+     5997.3,
+     7197.8,
+     8361.6
+    ],
+    "randread 4k QD1 p50 lat us": [
+     140.8,
+     123.4,
+     108.4
+    ],
+    "randread 4k QD1 p99 lat us": [
+     619.9,
+     652.8,
+     269.0
+    ],
+    "randread 4k QD8 IOPS": [
+     44525.5,
+     41873.7,
+     51723.3
+    ],
+    "randwrite 4k QD1 IOPS": [
+     9342.4,
+     10801.3,
+     10565.9
+    ],
+    "randwrite 4k QD1 p50 lat us": [
+     87.8,
+     80.2,
+     80.2
+    ],
+    "randwrite 4k QD1 p99 lat us": [
+     639.8,
+     213.9,
+     264.9
+    ],
+    "randwrite 4k QD8 IOPS": [
+     27595.1,
+     35982.0,
+     38112.1
+    ]
+   },
+   "loadavg": {
+    "disk": "6.97 / 61\u00b0C / 2 qemu"
+   },
+   "disk_wall_s": 84.1,
+   "mem_end": {
+    "Rss_MiB": 1227.3,
+    "Pss_Anon_MiB": 1119.2,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 984.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1227.3,
+    "RssAnon_MiB": 1119.2,
+    "RssFile_MiB": 104.2,
+    "RssShmem_MiB": 3.9,
+    "threads": 21
+   },
+   "desc": "disk: 4 queues mapped over 4 iothreads (iothread-vq-mapping)"
+  },
+  {
+   "name": "disk-nocow",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "user",
+    "pin": null,
+    "mem": "default",
+    "nocow": true,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk-nocow/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-disk-nocow/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "disk"
+   ],
+   "boot_s": 21.4,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 21.72,
+   "disk_prefill_MBps": 1969.0199785339157,
+   "disk": {
+    "seqwrite 1M QD1 MB/s": [
+     2086.9,
+     1514.6,
+     1600.0
+    ],
+    "seqread 1M QD1 MB/s": [
+     1270.8,
+     1182.7,
+     1057.2
+    ],
+    "randread 4k QD1 IOPS": [
+     8994.4,
+     10502.7,
+     13301.5
+    ],
+    "randread 4k QD1 p50 lat us": [
+     91.6,
+     82.4,
+     69.3
+    ],
+    "randread 4k QD1 p99 lat us": [
+     344.1,
+     178.5,
+     124.7
+    ],
+    "randread 4k QD8 IOPS": [
+     56104.2,
+     61970.3,
+     78780.3
+    ],
+    "randwrite 4k QD1 IOPS": [
+     19431.4,
+     19474.9,
+     16459.0
+    ],
+    "randwrite 4k QD1 p50 lat us": [
+     41.9,
+     40.8,
+     39.5
+    ],
+    "randwrite 4k QD1 p99 lat us": [
+     98.2,
+     102.5,
+     116.7
+    ],
+    "randwrite 4k QD8 IOPS": [
+     51453.9,
+     51825.5,
+     45793.1
+    ]
+   },
+   "loadavg": {
+    "disk": "4.36 / 59\u00b0C / 1 qemu"
+   },
+   "disk_wall_s": 81.1,
+   "mem_end": {
+    "Rss_MiB": 1245.5,
+    "Pss_Anon_MiB": 1137.5,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1098.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1245.5,
+    "RssAnon_MiB": 1137.5,
+    "RssFile_MiB": 104.1,
+    "RssShmem_MiB": 3.9,
+    "threads": 12
+   },
+   "desc": "disk: qcow2 in a btrfs +C (NOCOW) directory"
+  },
+  {
+   "name": "net-passt",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "passt",
+    "pin": null,
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "passt,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-net-passt/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "net"
+   ],
+   "boot_s": 20.02,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 20.35,
+   "net_peer": "192.168.0.1:40045",
+   "net": {
+    "guest<-host TCP Mbit/s": [
+     4745.1,
+     5044.2,
+     4628.1
+    ],
+    "guest->host TCP Mbit/s": [
+     2867.7,
+     3867.4,
+     2267.9
+    ],
+    "TCP RR p50 us": [
+     100.8,
+     99.7,
+     113.7
+    ],
+    "TCP RR p99 us": [
+     208.1,
+     188.7,
+     473.3
+    ]
+   },
+   "loadavg": {
+    "net": "4.46 / 61\u00b0C / 1 qemu"
+   },
+   "net_side_rss_MiB": {
+    "passt.avx2": 14.4
+   },
+   "mem_end": {
+    "Rss_MiB": 1286.9,
+    "Pss_Anon_MiB": 1178.2,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1138.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1286.9,
+    "RssAnon_MiB": 1178.2,
+    "RssFile_MiB": 104.8,
+    "RssShmem_MiB": 3.9,
+    "threads": 13
+   },
+   "desc": "net: -netdev passt (QEMU-spawned passt, socket)"
+  },
+  {
+   "name": "net-passt-vu",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "passt-vu",
+    "pin": null,
+    "mem": "memfd",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-object",
+    "memory-backend-memfd,id=ram0,size=4096M,share=on",
+    "-machine",
+    "memory-backend=ram0",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "passt,id=n0,vhost-user=on",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-net-passt-vu/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "net"
+   ],
+   "boot_s": 21.59,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 21.92,
+   "net_peer": "192.168.0.1:44149",
+   "net": {
+    "guest<-host TCP Mbit/s": [
+     11209.4,
+     21030.6,
+     17610.3
+    ],
+    "guest->host TCP Mbit/s": [
+     5363.9,
+     9928.9,
+     4927.7
+    ],
+    "TCP RR p50 us": [
+     53.7,
+     52.4,
+     56.4
+    ],
+    "TCP RR p99 us": [
+     122.3,
+     89.5,
+     128.5
+    ]
+   },
+   "loadavg": {
+    "net": "5.35 / 61\u00b0C / 1 qemu"
+   },
+   "net_side_rss_MiB": {
+    "passt.avx2": 59.6
+   },
+   "mem_end": {
+    "Rss_MiB": 1237.8,
+    "Pss_Anon_MiB": 44.0,
+    "Pss_Shmem_MiB": 1066.2,
+    "AnonHugePages_MiB": 4.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1237.8,
+    "RssAnon_MiB": 44.0,
+    "RssFile_MiB": 104.6,
+    "RssShmem_MiB": 1089.2,
+    "threads": 14
+   },
+   "desc": "net: passt vhost-user (needs shared memfd RAM)"
+  },
+  {
+   "name": "net-tap",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "tap",
+    "pin": null,
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "tap,id=n0,ifname=tap0,script=no,downscript=no,vhost=off",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-net-tap/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "net"
+   ],
+   "boot_s": 21.75,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_peer": "10.77.0.1:5201",
+   "net": {
+    "guest<-host TCP Mbit/s": [
+     27060.8,
+     24098.3,
+     24306.5
+    ],
+    "guest->host TCP Mbit/s": [
+     22710.1,
+     20712.2,
+     19576.9
+    ],
+    "TCP RR p50 us": [
+     53.0,
+     49.6,
+     51.8
+    ],
+    "TCP RR p99 us": [
+     119.6,
+     105.1,
+     101.5
+    ]
+   },
+   "loadavg": {
+    "net": "5.04 / 61\u00b0C / 2 qemu"
+   },
+   "net_side_rss_MiB": {
+    "python3": 29.1,
+    "passt.avx2": 12.8
+   },
+   "mem_end": {
+    "Rss_MiB": 1221.6,
+    "Pss_Anon_MiB": 1113.6,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1070.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1221.6,
+    "RssAnon_MiB": 1113.6,
+    "RssFile_MiB": 104.1,
+    "RssShmem_MiB": 3.9,
+    "threads": 11
+   },
+   "desc": "net: tap in a user+net namespace, vhost=off"
+  },
+  {
+   "name": "net-tap-vhost",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "tap-vhost",
+    "pin": null,
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "tap,id=n0,ifname=tap0,script=no,downscript=no,vhost=on",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-net-tap-vhost/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "net"
+   ],
+   "boot_s": 22.22,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_peer": "10.77.0.1:5201",
+   "net": {
+    "guest<-host TCP Mbit/s": [
+     35899.8,
+     39773.5,
+     33598.8
+    ],
+    "guest->host TCP Mbit/s": [
+     26580.8,
+     22825.2,
+     24432.6
+    ],
+    "TCP RR p50 us": [
+     39.4,
+     41.4,
+     39.2
+    ],
+    "TCP RR p99 us": [
+     68.7,
+     118.8,
+     113.9
+    ]
+   },
+   "loadavg": {
+    "net": "5.53 / 60\u00b0C / 2 qemu"
+   },
+   "net_side_rss_MiB": {
+    "python3": 29.1
+   },
+   "mem_end": {
+    "Rss_MiB": 1221.4,
+    "Pss_Anon_MiB": 1113.7,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1066.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1221.4,
+    "RssAnon_MiB": 1113.7,
+    "RssFile_MiB": 103.8,
+    "RssShmem_MiB": 3.9,
+    "threads": 12
+   },
+   "desc": "net: tap in a user+net namespace, vhost=on (/dev/vhost-net)"
+  },
+  {
+   "name": "pin-P-ht",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "user",
+    "pin": "P-ht",
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-pin-P-ht/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "cpu"
+   ],
+   "boot_s": 20.89,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 21.22,
+   "pinning": {
+    "52696": 0,
+    "52697": 1,
+    "52698": 2,
+    "52699": 3
+   },
+   "cpu": {
+    "openssl sha256 1 thread MB/s": [
+     1053.7,
+     1060.8,
+     1054.0
+    ],
+    "openssl sha256 4 procs MB/s": [
+     2336.3,
+     2659.0,
+     2710.9
+    ],
+    "xz -T4 -3 32MiB-b64 s": [
+     7.69,
+     6.28,
+     7.01
+    ],
+    "memlat 1GiB chase ns": [
+     123.37,
+     122.87,
+     158.92
+    ]
+   },
+   "vcpu_on_E_pct": 0.0,
+   "loadavg": {
+    "cpu": "3.54 / 59\u00b0C / 2 qemu"
+   },
+   "mem_end": {
+    "Rss_MiB": 2433.4,
+    "Pss_Anon_MiB": 2325.3,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 2112.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 2433.4,
+    "RssAnon_MiB": 2325.3,
+    "RssFile_MiB": 104.2,
+    "RssShmem_MiB": 3.9,
+    "threads": 11
+   },
+   "desc": "vCPU0-3 -> host 0-3 (2 P-cores, both HT siblings; matches guest threads=2)"
+  },
+  {
+   "name": "pin-P-spread",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "user",
+    "pin": "P-spread",
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-pin-P-spread/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "cpu"
+   ],
+   "boot_s": 21.68,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 22.01,
+   "pinning": {
+    "53920": 0,
+    "53921": 2,
+    "53922": 4,
+    "53923": 6
+   },
+   "cpu": {
+    "openssl sha256 1 thread MB/s": [
+     1038.7,
+     1001.0,
+     1035.5
+    ],
+    "openssl sha256 4 procs MB/s": [
+     3040.1,
+     4156.1,
+     4059.7
+    ],
+    "xz -T4 -3 32MiB-b64 s": [
+     5.92,
+     4.94,
+     5.78
+    ],
+    "memlat 1GiB chase ns": [
+     193.93,
+     169.14,
+     185.56
+    ]
+   },
+   "vcpu_on_E_pct": 0.0,
+   "loadavg": {
+    "cpu": "5.12 / 60\u00b0C / 2 qemu"
+   },
+   "mem_end": {
+    "Rss_MiB": 2383.8,
+    "Pss_Anon_MiB": 2275.7,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1710.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 2383.8,
+    "RssAnon_MiB": 2275.7,
+    "RssFile_MiB": 104.1,
+    "RssShmem_MiB": 3.9,
+    "threads": 11
+   },
+   "desc": "vCPU0-3 -> host 0,2,4,6 (one thread per P-core)"
+  },
+  {
+   "name": "pin-E",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "user",
+    "pin": "E",
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-pin-E/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "cpu"
+   ],
+   "boot_s": 21.87,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 22.2,
+   "pinning": {
+    "54870": 8,
+    "54871": 9,
+    "54872": 10,
+    "54873": 11
+   },
+   "cpu": {
+    "openssl sha256 1 thread MB/s": [
+     1013.0,
+     1018.6,
+     1148.3
+    ],
+    "openssl sha256 4 procs MB/s": [
+     2802.9,
+     4003.3,
+     4037.3
+    ],
+    "xz -T4 -3 32MiB-b64 s": [
+     8.86,
+     8.6,
+     8.34
+    ],
+    "memlat 1GiB chase ns": [
+     224.02,
+     206.85,
+     188.26
+    ]
+   },
+   "vcpu_on_E_pct": 100.0,
+   "loadavg": {
+    "cpu": "4.75 / 60\u00b0C / 1 qemu"
+   },
+   "mem_end": {
+    "Rss_MiB": 2386.1,
+    "Pss_Anon_MiB": 2278.0,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1528.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 2386.1,
+    "RssAnon_MiB": 2278.0,
+    "RssFile_MiB": 104.2,
+    "RssShmem_MiB": 3.9,
+    "threads": 11
+   },
+   "desc": "vCPU0-3 -> E-cores 8-11"
+  },
+  {
+   "name": "mem-memfd",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "user",
+    "pin": null,
+    "mem": "memfd",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-object",
+    "memory-backend-memfd,id=ram0,size=4096M,share=on",
+    "-machine",
+    "memory-backend=ram0",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-mem-memfd/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "mem",
+    "cpu"
+   ],
+   "boot_s": 21.54,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 21.87,
+   "mem_idle": {
+    "Rss_MiB": 1203.6,
+    "Pss_Anon_MiB": 44.1,
+    "Pss_Shmem_MiB": 1055.2,
+    "AnonHugePages_MiB": 4.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1203.6,
+    "RssAnon_MiB": 44.1,
+    "RssFile_MiB": 104.2,
+    "RssShmem_MiB": 1055.2,
+    "threads": 12
+   },
+   "cpu": {
+    "openssl sha256 1 thread MB/s": [
+     1060.2,
+     1051.9,
+     1048.8
+    ],
+    "openssl sha256 4 procs MB/s": [
+     4098.7,
+     4157.8,
+     4105.3
+    ],
+    "xz -T4 -3 32MiB-b64 s": [
+     5.89,
+     5.49,
+     5.7
+    ],
+    "memlat 1GiB chase ns": [
+     278.9,
+     179.44,
+     191.32
+    ]
+   },
+   "vcpu_on_E_pct": 5.0,
+   "loadavg": {
+    "cpu": "4.79 / 59\u00b0C / 1 qemu"
+   },
+   "mem_end": {
+    "Rss_MiB": 2416.9,
+    "Pss_Anon_MiB": 44.2,
+    "Pss_Shmem_MiB": 2268.6,
+    "AnonHugePages_MiB": 4.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 2416.9,
+    "RssAnon_MiB": 44.2,
+    "RssFile_MiB": 104.2,
+    "RssShmem_MiB": 2268.6,
+    "threads": 11
+   },
+   "desc": "RAM: memory-backend-memfd,share=on"
+  },
+  {
+   "name": "base-repeat",
+   "knobs": {
+    "aio": "io_uring",
+    "cache": "none",
+    "queues": null,
+    "iothreads": 1,
+    "net": "user",
+    "pin": null,
+    "mem": "default",
+    "nocow": false,
+    "cpus": 4,
+    "ram_mb": 4096
+   },
+   "argv": [
+    "/usr/bin/qemu-system-x86_64",
+    "-name",
+    "guest=vmforge-bench,debug-threads=on",
+    "-nodefaults",
+    "-no-user-config",
+    "-machine",
+    "q35,accel=kvm",
+    "-cpu",
+    "host",
+    "-smp",
+    "4,sockets=1,cores=2,threads=2",
+    "-m",
+    "4096M",
+    "-object",
+    "iothread,id=io0",
+    "-drive",
+    "if=none,id=d0,file=/home/akerzoom/.cache/vmforge-bench/disk/bench.qcow2,format=qcow2,cache=none,aio=io_uring,discard=unmap,detect-zeroes=unmap",
+    "-device",
+    "virtio-blk-pci,drive=d0,iothread=io0,bootindex=1",
+    "-drive",
+    "if=none,id=cd0,media=cdrom,readonly=on,file=/home/akerzoom/Downloads/archlinux-x86_64.iso",
+    "-device",
+    "ide-cd,drive=cd0,bus=ide.1",
+    "-netdev",
+    "user,id=n0",
+    "-device",
+    "virtio-net-pci,netdev=n0",
+    "-device",
+    "virtio-rng-pci",
+    "-device",
+    "qemu-xhci,id=xhci",
+    "-device",
+    "usb-tablet,bus=xhci.0",
+    "-audiodev",
+    "none,id=snd0",
+    "-device",
+    "intel-hda",
+    "-device",
+    "hda-duplex,audiodev=snd0",
+    "-device",
+    "virtio-vga,max_hostmem=256M",
+    "-display",
+    "none",
+    "-kernel",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/vmlinuz",
+    "-initrd",
+    "/home/akerzoom/.cache/vmforge-bench/iso-1333084160-1796307316/initrd.img",
+    "-append",
+    "archisobasedir=arch archisosearchuuid=2026-12-01-16-10-24-00 console=ttyS0,115200 quiet",
+    "-qmp",
+    "unix:/run/user/1000/vmforge-bench-41776/qmp.sock,server=on,wait=off",
+    "-device",
+    "virtio-serial-pci,id=vser0",
+    "-chardev",
+    "socket,path=/run/user/1000/vmforge-bench-41776/qga.sock,server=on,wait=off,id=qga0",
+    "-device",
+    "virtserialport,bus=vser0.0,chardev=qga0,name=org.qemu.guest_agent.0",
+    "-serial",
+    "file:/home/akerzoom/.cache/vmforge-bench/run-base-repeat/serial.log"
+   ],
+   "notes": [],
+   "workloads": [
+    "boot",
+    "mem",
+    "disk",
+    "cpu",
+    "net"
+   ],
+   "boot_s": 22.26,
+   "guest_kernel": "7.3.6-arch1-2",
+   "net_up_s": 22.58,
+   "mem_idle": {
+    "Rss_MiB": 1205.8,
+    "Pss_Anon_MiB": 1097.7,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 1058.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 1205.8,
+    "RssAnon_MiB": 1097.7,
+    "RssFile_MiB": 104.2,
+    "RssShmem_MiB": 3.9,
+    "threads": 12
+   },
+   "disk_prefill_MBps": 854.7222119599475,
+   "disk": {
+    "seqwrite 1M QD1 MB/s": [
+     837.9,
+     256.6,
+     192.6
+    ],
+    "seqread 1M QD1 MB/s": [
+     874.1,
+     576.1,
+     492.6
+    ],
+    "randread 4k QD1 IOPS": [
+     11634.2,
+     8143.1,
+     8170.7
+    ],
+    "randread 4k QD1 p50 lat us": [
+     74.7,
+     115.8,
+     113.6
+    ],
+    "randread 4k QD1 p99 lat us": [
+     199.2,
+     207.5,
+     282.2
+    ],
+    "randread 4k QD8 IOPS": [
+     71092.9,
+     50370.7,
+     38881.2
+    ],
+    "randwrite 4k QD1 IOPS": [
+     8887.1,
+     11489.3,
+     10281.4
+    ],
+    "randwrite 4k QD1 p50 lat us": [
+     91.6,
+     77.7,
+     84.0
+    ],
+    "randwrite 4k QD1 p99 lat us": [
+     323.9,
+     173.4,
+     214.2
+    ],
+    "randwrite 4k QD8 IOPS": [
+     26203.9,
+     36118.8,
+     43227.8
+    ]
+   },
+   "loadavg": {
+    "disk": "6.21 / 60\u00b0C / 1 qemu",
+    "cpu": "4.26 / 59\u00b0C / 1 qemu",
+    "net": "3.61 / 60\u00b0C / 1 qemu"
+   },
+   "disk_wall_s": 83.1,
+   "cpu": {
+    "openssl sha256 1 thread MB/s": [
+     1069.3,
+     1070.8,
+     1016.3
+    ],
+    "openssl sha256 4 procs MB/s": [
+     4177.3,
+     4169.1,
+     4067.0
+    ],
+    "xz -T4 -3 32MiB-b64 s": [
+     4.75,
+     5.01,
+     5.26
+    ],
+    "memlat 1GiB chase ns": [
+     136.22,
+     138.7,
+     143.61
+    ]
+   },
+   "vcpu_on_E_pct": 2.8,
+   "net_peer": "10.0.2.2:37505",
+   "net": {
+    "guest<-host TCP Mbit/s": [
+     7439.5,
+     7575.6,
+     7799.4
+    ],
+    "guest->host TCP Mbit/s": [
+     1391.1,
+     1399.3,
+     1404.2
+    ],
+    "TCP RR p50 us": [
+     50.5,
+     57.8,
+     50.2
+    ],
+    "TCP RR p99 us": [
+     135.1,
+     173.7,
+     135.0
+    ]
+   },
+   "net_side_rss_MiB": {},
+   "mem_end": {
+    "Rss_MiB": 2432.2,
+    "Pss_Anon_MiB": 2324.1,
+    "Pss_Shmem_MiB": 3.9,
+    "AnonHugePages_MiB": 2218.0,
+    "ShmemPmdMapped_MiB": 0.0,
+    "FilePmdMapped_MiB": 0.0,
+    "Shared_Hugetlb_MiB": 0.0,
+    "Private_Hugetlb_MiB": 0.0,
+    "VmHWM_MiB": 2432.2,
+    "RssAnon_MiB": 2324.1,
+    "RssFile_MiB": 104.2,
+    "RssShmem_MiB": 3.9,
+    "threads": 11
+   },
+   "boot_s_all": [
+    22.26,
+    20.25,
+    19.79
+   ],
+   "desc": "base again at the end: drift/noise check"
+  }
+ ]
+}

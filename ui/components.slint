@@ -1,0 +1,310 @@
+import { Theme } from "theme.slint";
+
+// Unified stroke icon set (24x24 viewbox, Lucide-style geometry).
+export global Icons {
+    out property <string> monitor: "M3 4h18v12H3z M8 20h8 M12 16v4";
+    out property <string> download: "M12 3v12 M7 10l5 5 5-5 M4 19h16";
+    out property <string> gear: "M12 8a4 4 0 1 0 0.01 0z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1l2.1-2.1 M17 7l2.1-2.1";
+    out property <string> play: "M7 4l13 8-13 8z";
+    out property <string> pause: "M7 4v16 M17 4v16";
+    out property <string> stop: "M5 5h14v14H5z";
+    out property <string> plus: "M12 5v14 M5 12h14";
+    out property <string> search: "M11 4a7 7 0 1 0 0.01 0z M16 16l5 5";
+    out property <string> back: "M15 5l-7 7 7 7";
+    out property <string> cpu: "M6 6h12v12H6z M9 2v4 M15 2v4 M9 18v4 M15 18v4 M2 9h4 M2 15h4 M18 9h4 M18 15h4";
+    out property <string> memory: "M3 7h18v10H3z M7 7v10 M11 7v10 M15 7v10 M3 21h18";
+    out property <string> disk: "M4 5h16v14H4z M4 13h16 M8 16h.01";
+    out property <string> net: "M12 3v6 M5 15v-3h14v3 M3 15h4v6H3z M10 15h4v6h-4z M17 15h4v6h-4z";
+    out property <string> gpu: "M2 7h20v10H2z M7 12a2 2 0 1 0 .01 0z M15 12a2 2 0 1 0 .01 0z";
+    out property <string> screen: "M2 5h20v12H2z M12 17v3 M7 21h10";
+    out property <string> camera: "M4 7h4l2-3h4l2 3h4v12H4z M12 10a3 3 0 1 0 .01 0z";
+    out property <string> usb: "M12 2v14 M8 6l4-4 4 4 M7 11v3l5 3 5-3v-3 M12 22a2 2 0 1 0 .01 0z";
+    out property <string> folder: "M3 6h6l2 2h10v11H3z";
+    out property <string> info: "M12 3a9 9 0 1 0 .01 0z M12 11v6 M12 7.5v.01";
+    out property <string> warn: "M12 3l10 18H2z M12 10v5 M12 18v.01";
+    out property <string> lock: "M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4";
+    out property <string> check: "M5 12l5 5 9-10";
+    out property <string> close: "M6 6l12 12 M18 6L6 18";
+    out property <string> copy: "M9 9h11v11H9z M5 15H4V4h11v1";
+    out property <string> trash: "M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3";
+    out property <string> undo: "M9 14L4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-3";
+    out property <string> chip: "M7 7h10v10H7z M10 3v4 M14 3v4 M10 17v4 M14 17v4 M3 10h4 M3 14h4 M17 10h4 M17 14h4";
+}
+
+export component Icon inherits Path {
+    in property <string> svg;
+    in property <color> tint: Theme.text;
+    width: 18px;
+    height: 18px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: svg;
+    stroke: tint;
+    stroke-width: 1.8px;
+    fill: transparent;
+}
+
+export component Card inherits Rectangle {
+    in property <bool> hoverable: false;
+    in-out property <bool> hovered: false;
+    background: hovered && hoverable ? Theme.card-hover : Theme.card;
+    border-radius: Theme.r-card;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-blur: Theme.low-power ? 0px : (hovered ? 28px : 18px);
+    drop-shadow-offset-y: hovered ? 8px : 4px;
+    drop-shadow-color: Theme.shadow;
+    animate background, drop-shadow-blur, drop-shadow-offset-y { duration: Theme.med; easing: ease-out; }
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-size: Theme.f-md;
+    vertical-alignment: center;
+}
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    in property <bool> ghost: false;
+    // Destructive action (with `primary`: red background).
+    in property <bool> danger: false;
+    callback clicked;
+    height: 36px;
+    min-width: 36px;
+    // Keep the natural width in layouts (an explicit `width` still wins).
+    horizontal-stretch: 0;
+    border-radius: Theme.r-ctl;
+    background: !enabled ? Theme.elevated.with-alpha(0.5)
+        : primary && danger ? (ta.pressed ? Theme.danger.darker(0.2) : ta.has-hover ? Theme.danger.brighter(0.08) : Theme.danger)
+        : primary ? (ta.pressed ? Theme.accent.darker(0.2) : ta.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        : ghost ? (ta.has-hover ? Theme.elevated : transparent)
+        : (ta.has-hover ? Theme.elevated.brighter(0.05) : Theme.elevated);
+    opacity: enabled ? 1 : 0.55;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+    HorizontalLayout {
+        padding-left: text == "" ? 9px : 14px;
+        padding-right: text == "" ? 9px : 14px;
+        spacing: 8px;
+        alignment: center;
+        if icon != "": Icon { svg: icon; y: (parent.height - self.height) / 2; tint: primary ? #ffffff : danger ? Theme.danger : Theme.text; }
+        if text != "": Label { text: root.text; color: primary ? #ffffff : danger ? Theme.danger : Theme.text; font-weight: 600; font-size: Theme.f-sm; }
+    }
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: 42px;
+    height: 24px;
+    border-radius: 12px;
+    // Off state a bit darker than `elevated` in the light theme: stays visible on light rows.
+    background: checked ? Theme.accent : Theme.dark ? Theme.elevated : #dcdfe8;
+    opacity: enabled ? 1 : 0.4;
+    animate background { duration: Theme.med; }
+    accessible-role: switch;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.flip(); }
+    function flip() {
+        if (!root.enabled) { return; }
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+    knob := Rectangle {
+        width: 18px; height: 18px; border-radius: 9px;
+        y: 3px;
+        x: root.checked ? root.width - 21px : 3px;
+        background: #ffffff;
+        drop-shadow-blur: Theme.low-power ? 0px : 4px; drop-shadow-color: #00000040;
+        animate x { duration: Theme.med; easing: ease-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.flip(); }
+    }
+}
+
+export component Segmented inherits Rectangle {
+    in property <[string]> items;
+    // Optional per-item lock reasons; locked items are drawn dimmed (the owner decides what a
+    // click on them does, e.g. snapping back to the saved value).
+    in property <[string]> locked;
+    in-out property <int> current;
+    in property <bool> enabled: true;
+    callback changed(int);
+    height: 36px;
+    opacity: enabled ? 1 : 0.55;
+    accessible-role: tab-list;
+    accessible-enabled: root.enabled;
+    function select(i: int) {
+        if (!root.enabled || i == root.current) { return; }
+        root.current = i;
+        root.changed(i);
+    }
+    border-radius: Theme.r-ctl;
+    background: Theme.elevated;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        for it[i] in items: Rectangle {
+            border-radius: Theme.r-ctl - 3px;
+            background: i == root.current ? Theme.card : (t.has-hover ? Theme.card.with-alpha(0.4) : transparent);
+            drop-shadow-blur: i == root.current && !Theme.low-power ? 6px : 0px;
+            drop-shadow-color: Theme.shadow;
+            animate background { duration: Theme.fast; }
+            accessible-role: tab;
+            accessible-label: it;
+            accessible-item-index: i;
+            accessible-item-selectable: true;
+            accessible-item-selected: i == root.current;
+            accessible-action-default => { root.select(i); }
+            Label {
+                text: it; font-size: Theme.f-sm;
+                horizontal-alignment: center;
+                font-weight: i == root.current ? 600 : 400;
+                color: i == root.current ? Theme.text : root.locked.length > i && root.locked[i] != "" ? Theme.text-faint : Theme.text-dim;
+                overflow: elide;
+            }
+            t := TouchArea {
+                enabled: root.enabled;
+                mouse-cursor: root.enabled ? pointer : default;
+                clicked => { root.select(i); }
+            }
+        }
+    }
+}
+
+// Large slider with recommended range, safe zone and danger zone.
+// Robust against maximum <= minimum, step <= 0, zones outside [minimum, maximum]
+// and a bound `value` that is out of range (it is drawn clamped, never rewritten
+// unless the user interacts).
+export component ZoneSlider inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in-out property <float> value: 50;
+    in property <float> rec-lo: 20;
+    in property <float> rec-hi: 60;
+    in property <float> danger-from: 85;
+    in property <bool> enabled: true;
+    callback changed(float);
+
+    height: 34px;
+    opacity: enabled ? 1 : 0.45;
+    property <float> hi: max(minimum, maximum);
+    property <float> span: hi - minimum;
+    property <length> track-w: max(0px, self.width - 22px);
+    property <float> shown: clamp(value, minimum, hi);
+    pure function frac(v: float) -> float { return span <= 0 ? 0 : clamp((v - minimum) / span, 0, 1); }
+    pure function pos(v: float) -> length { return 11px + track-w * frac(v); }
+
+    accessible-role: slider;
+    accessible-enabled: root.enabled;
+    accessible-value: root.shown;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.hi;
+    accessible-value-step: root.step > 0 ? root.step : root.span / 100;
+    accessible-action-increment => { root.nudge(1); }
+    accessible-action-decrement => { root.nudge(-1); }
+
+    // base track
+    Rectangle { x: 11px; y: (root.height - 8px) / 2; width: track-w; height: 8px; border-radius: 4px; background: Theme.elevated; }
+    // recommended zone
+    Rectangle {
+        x: pos(min(rec-lo, rec-hi)); y: (root.height - 8px) / 2;
+        width: pos(max(rec-lo, rec-hi)) - pos(min(rec-lo, rec-hi)); height: 8px;
+        background: Theme.ok.with-alpha(0.28);
+    }
+    // danger zone
+    Rectangle { x: pos(danger-from); y: (root.height - 8px) / 2; width: pos(hi) - pos(danger-from); height: 8px; border-radius: 4px; background: Theme.danger.with-alpha(0.32); }
+    // fill
+    Rectangle {
+        x: 11px; y: (root.height - 8px) / 2; height: 8px; border-radius: 4px;
+        width: pos(shown) - 11px;
+        background: shown >= danger-from ? Theme.danger : Theme.accent;
+        animate background { duration: Theme.fast; }
+    }
+    // thumb
+    Rectangle {
+        x: pos(shown) - 11px; y: (root.height - 22px) / 2;
+        width: 22px; height: 22px; border-radius: 11px;
+        background: #ffffff;
+        border-width: fs.has-focus ? 4px : 3px;
+        border-color: shown >= danger-from ? Theme.danger : Theme.accent;
+        drop-shadow-blur: Theme.low-power ? 0px : 6px; drop-shadow-color: #00000050;
+    }
+    // Snap to the step grid anchored at `minimum`, then clamp to the range.
+    function set-value(raw: float) {
+        if (!enabled) { return; }
+        let snapped = step > 0 ? minimum + round((raw - minimum) / step) * step : raw;
+        let v = clamp(snapped, minimum, hi);
+        if (v != value) { value = v; changed(v); }
+    }
+    function nudge(dir: int) {
+        set-value(shown + dir * (step > 0 ? step : span / 100));
+    }
+    function set-from(px: length) {
+        if (track-w <= 0px) { set-value(minimum); return; }
+        set-value(minimum + span * clamp((px - 11px) / track-w, 0, 1));
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { root.nudge(1); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { root.nudge(-1); return accept; }
+            if (e.text == Key.Home) { root.set-value(root.minimum); return accept; }
+            if (e.text == Key.End) { root.set-value(root.hi); return accept; }
+            reject
+        }
+        TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    fs.focus();
+                    root.set-from(self.mouse-x);
+                }
+            }
+            moved => { if (self.pressed) { root.set-from(self.mouse-x); } }
+        }
+    }
+}
+
+export component Sparkline inherits Rectangle {
+    in property <string> line;     // path commands in 100x40 viewbox
+    in property <string> area;
+    in property <color> tint: Theme.accent;
+    Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 40; commands: area; fill: tint.with-alpha(0.15); stroke: transparent; }
+    Path { width: 100%; height: 100%; viewbox-width: 100; viewbox-height: 40; commands: line; stroke: tint; stroke-width: 1.6px; fill: transparent; }
+}
+
+export component StatusDot inherits Rectangle {
+    in property <int> state; // 0 off, 1 running, 2 paused
+    width: 8px; height: 8px; border-radius: 4px;
+    background: state == 1 ? Theme.ok : state == 2 ? Theme.warn : Theme.text-faint;
+}
+
+// Explains why a control is disabled (lock), warns, or (`info`) just explains.
+export component Hint inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> warning: false;
+    in property <bool> info: false;
+    spacing: 6px;
+    Icon { svg: warning ? Icons.warn : info ? Icons.info : Icons.lock; width: 14px; height: 14px; tint: warning ? Theme.warn : Theme.text-faint; }
+    Label { text: root.text; font-size: Theme.f-xs; color: warning ? Theme.warn : Theme.text-faint; wrap: word-wrap; }
+}

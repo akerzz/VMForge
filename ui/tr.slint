@@ -1,0 +1,5 @@
+// UI language for the main window (the wizard has its own WizTr).
+export global Tr {
+    in-out property <int> lang: 0; // 0 = ru, 1 = en
+    public pure function t(ru: string, en: string) -> string { return lang == 0 ? ru : en; }
+}
