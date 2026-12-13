@@ -4,11 +4,49 @@ Fast, good-looking QEMU front-end. Rust + Slint (femtovg GPU renderer, software 
 Engine: QEMU via QMP. Acceleration: KVM (Linux), WHPX (Windows), HVF (macOS). VirtIO everywhere.
 
 ## Build
+
+Prebuilt binaries are not in the repo (`target/` is build output, ~7 GB). Build it yourself:
+
+### 1. Rust toolchain
+Install current stable Rust via [rustup](https://rustup.rs):
 ```
-cargo run --release
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup update stable
 ```
-Needs `pkg-config`, fontconfig/freetype dev headers on Linux. `.cargo/config.toml` contains a
-machine-local `PKG_CONFIG_PATH`; remove or adjust it on your machine.
+
+### 2. Build dependencies (C compiler, pkg-config, fontconfig, freetype)
+| Distro | Command |
+|---|---|
+| Arch | `sudo pacman -S --needed base-devel pkgconf fontconfig freetype2 libxkbcommon wayland` |
+| Debian / Ubuntu | `sudo apt install build-essential pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev` |
+| Fedora | `sudo dnf install gcc pkgconf-pkg-config fontconfig-devel freetype-devel libxkbcommon-devel wayland-devel` |
+
+### 3. Build and run
+```
+git clone https://github.com/akerzz/VMForge.git
+cd VMForge
+cargo build --release      # binary: target/release/vmforge
+cargo run --release        # or build + run
+cargo test                 # optional
+```
+If you created a `.cargo/config.toml` with a machine-local `PKG_CONFIG_PATH`, it is ignored by git;
+only needed when fontconfig/freetype live outside the default pkg-config path.
+
+### 4. Runtime dependencies (to actually run VMs)
+| What | Arch | Debian / Ubuntu | Fedora |
+|---|---|---|---|
+| QEMU (full, incl. virtio-vga, GTK window, audio) | `qemu-desktop` | `qemu-system-x86 qemu-utils` | `qemu-kvm qemu-img` |
+| UEFI firmware (OVMF) | `edk2-ovmf` | `ovmf` | `edk2-ovmf` |
+| TPM 2.0 (Windows 11, Secure Boot) | `swtpm` | `swtpm swtpm-tools` | `swtpm swtpm-tools` |
+| Fast user networking (optional) | `passt` | `passt` | `passt` |
+| Shared folders (optional) | `virtiofsd` | `virtiofsd` | `virtiofsd` |
+
+With a minimal QEMU (e.g. Arch `qemu-base`) VMForge still works but falls back to standard VGA and the
+in-app (VNC) screen; for the fast virtio-vga screen add `qemu-hw-display-virtio-vga
+qemu-hw-display-virtio-gpu`, for a separate QEMU window `qemu-ui-gtk`.
+
+KVM: your user must be able to open `/dev/kvm` (usually group `kvm`: `sudo usermod -aG kvm $USER`,
+then log out and back in).
 
 ## Status
 Stages 1–3 done: create a VM from an ISO (OS detection, recommended resources), run it with QEMU/KVM
