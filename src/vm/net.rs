@@ -478,6 +478,7 @@ mod tests {
             display: "none",
             vnc: true,
             virgl: false,
+            virtio_vga: true,
             audio: "none",
             balloon_fpr: true,
             net: NetCaps {

@@ -406,8 +406,8 @@ pub fn locks(cfg: &VmConfig, state: RunState, caps: &Caps) -> Locks {
     } else if cfg.guest == GuestKind::Windows {
         Some(Reason::new(
             "virgl_windows",
-            "Для Windows нет драйвера virgl — используется virtio-vga без 3D.",
-            "Windows has no virgl driver — virtio-vga without 3D is used.",
+            "Для Windows нет драйвера virgl — экран без 3D.",
+            "Windows has no virgl driver — the screen has no 3D.",
         ))
     } else if cfg.display == DisplayMode::InApp && caps.vnc {
         Some(Reason::new(
@@ -734,6 +734,7 @@ mod tests {
             swtpm: Some("swtpm".into()),
             display: "gtk",
             vnc: true,
+            virtio_vga: true,
             virgl: true,
             audio: "pipewire",
             balloon_fpr: true,

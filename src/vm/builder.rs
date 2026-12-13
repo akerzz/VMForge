@@ -36,6 +36,9 @@ impl<'a> Opts<'a> {
     }
 }
 
+pub const VIRTIO_VGA_INSTALL_RU: &str = "Установите пакеты и перезапустите VMForge (Arch: sudo pacman -S qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu; Fedora: sudo dnf install qemu-device-display-virtio-vga).";
+pub const VIRTIO_VGA_INSTALL_EN: &str = "Install the packages and restart VMForge (Arch: sudo pacman -S qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu; Fedora: sudo dnf install qemu-device-display-virtio-vga).";
+
 /// Escape a value for QEMU's option syntax (`key=value,key=value`): a literal comma is `,,`.
 pub fn esc(v: impl std::fmt::Display) -> String {
     v.to_string().replace(',', ",,")
@@ -159,11 +162,11 @@ pub fn build_with(cfg: &VmConfig, caps: &Caps, o: &Opts) -> Plan {
     let gl = cfg.gpu == GpuMode::Virtio3d && caps.virgl && !win && !in_app && matches!(caps.display, "gtk" | "sdl");
     if cfg.gpu == GpuMode::Virtio3d && !gl {
         notes.push(if win {
-            Reason::new("virgl_windows", "3D для Windows-гостей ограничено — используется virtio-vga без 3D", "3D is limited for Windows guests — using virtio-vga without 3D")
+            Reason::new("virgl_windows", "3D для Windows-гостей ограничено — экран без 3D", "3D is limited for Windows guests — the screen has no 3D")
         } else if in_app {
-            Reason::new("virgl_inapp", "3D-ускорение пока работает только в отдельном окне QEMU — virtio-vga без 3D", "3D acceleration only works in a separate QEMU window for now — using virtio-vga without 3D")
+            Reason::new("virgl_inapp", "3D-ускорение пока работает только в отдельном окне QEMU — экран без 3D", "3D acceleration only works in a separate QEMU window for now — the screen has no 3D")
         } else {
-            Reason::new("no_virgl", "virgl недоступен — virtio-vga без 3D", "virgl unavailable — using virtio-vga without 3D")
+            Reason::new("no_virgl", "virgl недоступен — экран без 3D", "virgl unavailable — the screen has no 3D")
         });
     }
     // GPU passthrough (vm::vfio adds the vfio-pci devices above). The emulated screen stays as a
@@ -173,14 +176,22 @@ pub fn build_with(cfg: &VmConfig, caps: &Caps, o: &Opts) -> Plan {
     if cfg.gpu == GpuMode::Passthrough && !cfg.pci_passthrough.iter().any(|p| p.is_gpu()) {
         notes.push(Reason::new(
             "vfio_no_gpu",
-            "Режим проброса GPU, но в списке проброса PCI нет видеокарты — используется virtio-vga",
-            "GPU passthrough mode, but no GPU is in the PCI passthrough list — using virtio-vga",
+            "Режим проброса GPU, но в списке проброса PCI нет видеокарты — используется эмулируемый экран",
+            "GPU passthrough mode, but no GPU is in the PCI passthrough list — using the emulated screen",
         ));
     }
     let vram = cfg.vram_mb.clamp(16, 512);
     if primary_gpu {
         // vfio::args already added the vfio_x_vga note
-    } else if win && !has_virtio_win {
+    } else if (win && !has_virtio_win) || (!gl && !caps.virtio_vga) {
+        // std VGA is part of every QEMU build. (virtio-vga-gl is no substitute: it needs a GL display.)
+        if virtio_ok {
+            notes.push(Reason::new(
+                "no_virtio_vga",
+                format!("В QEMU нет virtio-vga — используется стандартный VGA (медленнее). {VIRTIO_VGA_INSTALL_RU}"),
+                format!("QEMU has no virtio-vga — using standard VGA (slower). {VIRTIO_VGA_INSTALL_EN}"),
+            ));
+        }
         push(&["-device", &format!("VGA,vgamem_mb={}", vram.min(256))]);
     } else {
         // virtio-gpu has no fixed VRAM; max_hostmem caps host memory for guest framebuffers/resources.
@@ -198,6 +209,13 @@ pub fn build_with(cfg: &VmConfig, caps: &Caps, o: &Opts) -> Plan {
             "sdl" => format!("sdl,gl={}", if gl { "on" } else { "off" }),
             d => d.to_string(),
         };
+        if caps.display == "none" {
+            notes.push(Reason::new(
+                "no_window_display",
+                "В QEMU нет оконного дисплея — окно ВМ не появится. Выберите экран внутри VMForge или установите qemu-ui-gtk.",
+                "QEMU has no window display — no VM window will appear. Use the in-app screen or install qemu-ui-gtk.",
+            ));
+        }
         push(&["-display", &display]);
     }
 
@@ -250,6 +268,7 @@ mod tests {
             display: "gtk",
             vnc: true,
             virgl: true,
+            virtio_vga: true,
             audio: "pipewire",
             balloon_fpr: true,
             net: Default::default(),
@@ -374,6 +393,20 @@ mod tests {
         assert!(!s.contains("-vnc"));
         assert!(s.contains("-display gtk,gl=on"));
         assert!(p.notes.iter().any(|n| n.ru.contains("VNC")));
+    }
+
+    #[test]
+    fn missing_virtio_vga_falls_back_to_std_vga() {
+        let c = VmConfig { gpu: GpuMode::Virtio3d, display: DisplayMode::InApp, vram_mb: 512, ..Default::default() };
+        let caps = Caps { virtio_vga: false, virgl: false, ..caps() };
+        let p = build(&c, &caps, "threads");
+        let s = p.args.join(" ");
+        assert!(s.contains("-device VGA,vgamem_mb=256") && !s.contains("virtio-vga") && !s.contains("max_hostmem"), "{s}");
+        assert!(p.notes.iter().any(|n| n.code == "no_virtio_vga" && n.ru.contains("qemu-hw-display-virtio-vga")));
+        // 3D in a QEMU window only needs the -gl device
+        let c = VmConfig { display: DisplayMode::Window, ..c };
+        let p = build(&c, &Caps { virtio_vga: false, ..self::caps() }, "threads");
+        assert!(p.args.join(" ").contains("virtio-vga-gl,") && !p.notes.iter().any(|n| n.code == "no_virtio_vga"));
     }
 
     #[test]

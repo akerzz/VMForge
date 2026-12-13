@@ -34,6 +34,8 @@ pub struct Caps {
     /// VNC server compiled in (needed for the in-app screen, `DisplayMode::InApp`).
     pub vnc: bool,
     pub virgl: bool,
+    /// `virtio-vga` is installed (a loadable module in its own package on Arch / Fedora).
+    pub virtio_vga: bool,
     /// Preferred audio backend compiled into this QEMU (pipewire | pa | alsa | coreaudio | dsound | none).
     pub audio: &'static str,
     /// virtio-balloon supports `free-page-reporting` (QEMU >= 5.1).
@@ -231,6 +233,7 @@ impl Caps {
         // `-vnc help` lists the options; a build without VNC errors out instead.
         let vnc = qemu_help(&qemu, &["-vnc", "help"]).contains("vnc options");
         let devs = qemu_help(&qemu, &["-device", "help"]);
+        let virtio_vga = devs.contains("\"virtio-vga\"");
         let virgl = devs.contains("\"virtio-vga-gl\"") && cfg!(target_os = "linux");
 
         let audios = qemu_help(&qemu, &["-audiodev", "help"]);
@@ -261,6 +264,7 @@ impl Caps {
             display,
             vnc,
             virgl,
+            virtio_vga,
             audio,
             balloon_fpr,
             net,
@@ -337,6 +341,7 @@ mod tests {
             display: "none",
             vnc: true,
             virgl: false,
+            virtio_vga: true,
             audio: "none",
             balloon_fpr: true,
             net: Default::default(),

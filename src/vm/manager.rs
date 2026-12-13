@@ -1219,6 +1219,8 @@ pub fn explain(err: &str) -> String {
         "Не удаётся открыть ISO. Проверьте путь и права на чтение."
     } else if is_audio_err(&low) {
         "Аудио недоступно."
+    } else if low.contains("is not a valid device model name") {
+        "В этой сборке QEMU нет нужного устройства — доустановите пакет qemu-hw-* с ним (или qemu-desktop / qemu-full)."
     } else if has(&["virgl", "egl", "opengl", "gl=on", "virtio-vga-gl", "glx", "gbm", "rendernode"]) {
         "3D-ускорение не запустилось. Выберите режим видео «Без ускорения»."
     } else if has(&["gtk initialization failed", "could not initialize sdl", "cannot open display", "display backend"]) {
@@ -1247,6 +1249,7 @@ mod tests {
         assert!(explain("Could not access KVM kernel module: Permission denied").starts_with("Нет доступа к KVM"));
         assert!(explain("egl: no drm render node available").starts_with("3D"));
         assert!(explain("Could not open '/x/Win11.ISO': Permission denied").starts_with("Не удаётся открыть ISO"));
+        assert!(explain("-device virtio-vga-gl: 'virtio-vga-gl' is not a valid device model name").starts_with("В этой сборке QEMU нет"));
         assert_eq!(explain(""), "QEMU завершился с ошибкой.");
     }
 

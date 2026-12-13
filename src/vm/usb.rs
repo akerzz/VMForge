@@ -1098,6 +1098,7 @@ mod tests {
             display: "gtk",
             vnc: true,
             virgl: false,
+            virtio_vga: true,
             audio: "pipewire",
             balloon_fpr: true,
             net: Default::default(),
